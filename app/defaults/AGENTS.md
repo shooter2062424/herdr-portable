@@ -720,6 +720,13 @@ What's about the user, never a look:
   terminal content, names of files, folders, spaces or the person's own
   mods; nothing from herdr-core. `DO_NOT_TRACK=1` or `HERDR_TELEMETRY=0`
   turns it off for one run. A build from source never sends.
+- `resume_agents`: `false` stops Herdr bringing Claude Code sessions back
+  after a reboot (default `true`), from the next start. While on, each start
+  keeps a `herdr-app agent-hook` entry for SessionStart and SessionEnd in
+  Claude Code's own `settings.json`; it labels the terminal
+  `hc.resume=claude --resume <id>`, which herdr-core types into the shell
+  that replaces a lost terminal. Quitting Claude removes the label.
+  `false` removes the entries. Remote machines are not covered.
 
 ## Programs: `programs.json`
 

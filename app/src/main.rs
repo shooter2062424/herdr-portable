@@ -1,6 +1,7 @@
 // Windows: a window app, no console of its own (see `attach_console`).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod agent_resume;
 mod bench;
 mod commands;
 mod control;
@@ -89,6 +90,10 @@ fn main() {
     if matches!(args.get(1).map(String::as_str), Some("do" | "status" | "ls" | "commands" | "feedback" | "shot")) {
         std::process::exit(control::client(&args[1..]));
     }
+    // Run by Claude Code, not by people: not in --help.
+    if args.get(1).map(String::as_str) == Some(agent_resume::COMMAND) {
+        return agent_resume::hook();
+    }
     // Anything else from a shell answers in the shell; only a bare launch opens the window.
     match args.get(1).map(String::as_str) {
         // Already open on this home: that window comes to the front.
@@ -119,7 +124,7 @@ fn main() {
     telemetry::clock();
     // A first start sizes the app to the screen and the system's text size.
     let fresh = !settings::path().exists();
-    // The core people installed; without one, the setup screen installs it.
+    // The core beside the app, else the one people installed; without one, the setup screen installs it.
     let person = settings::load_person();
     let configured = person.as_ref().ok().and_then(|p| p.core.clone());
     let core: Result<std::sync::Arc<hc::Core>, setup::Need> = match core_bin::find(configured.as_deref()) {
@@ -138,6 +143,10 @@ fn main() {
     };
     #[cfg(target_os = "macos")]
     core_bin::install_cli_link();
+    // A settings.json that can't be read says nothing about it: change nothing.
+    if let Ok(person) = &person {
+        agent_resume::sync(person.resume_agents);
+    }
     if core.is_ok() {
         update::after_update();
     }

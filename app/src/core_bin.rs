@@ -1,7 +1,9 @@
-//! Finding herdr-core (`hc`) on this machine. The app doesn't carry one: it
-//! uses the core people installed, or installs the core's own release.
+//! Finding herdr-core (`hc`) on this machine: the one packed beside the app
+//! (the portable release), else the core people installed, else it installs
+//! the core's own release.
 //!
-//! Where it looks, in order: `core` in settings.json; this process's PATH;
+//! Where it looks, in order: `core` in settings.json; the app's own folder;
+//! this process's PATH;
 //! the person's login shell's PATH (an app opened from the Dock or a
 //! launcher doesn't get it); then the usual install places. A candidate
 //! counts only if `--version` says `hc …`: some window managers ship an
@@ -93,8 +95,18 @@ pub fn find(configured: Option<&str>) -> Option<PathBuf> {
     }
     // The quick places first; the login shell (slow) only if they have none.
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let quick: Vec<PathBuf> = dirs_on(&path).chain(usual_dirs(&home)).flat_map(|d| names(&d)).collect();
+    let own = own_dir().into_iter();
+    let quick: Vec<PathBuf> = own.chain(dirs_on(&path)).chain(usual_dirs(&home)).flat_map(|d| names(&d)).collect();
     pick(quick).or_else(|| pick(dirs_on(&login_shell_path()?).flat_map(|d| names(&d)).collect()))
+}
+
+/// The folder the app itself runs from.
+fn own_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    // Through a link to the app, except on Windows, whose canonical `\\?\C:\...`
+    // form many programs can't use as a PATH entry.
+    let exe = if cfg!(windows) { exe } else { exe.canonicalize().unwrap_or(exe) };
+    exe.parent().map(Path::to_path_buf)
 }
 
 fn expand(p: &str, home: &Path) -> PathBuf {
