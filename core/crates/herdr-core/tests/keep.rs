@@ -458,3 +458,20 @@ fn a_person_who_uses_the_recovered_shell_first_keeps_it() {
     std::thread::sleep(std::time::Duration::from_millis(1500));
     assert!(!text(&s, &t).contains("resumed"), "{}", text(&s, &t));
 }
+
+#[test]
+fn a_core_starts_even_while_the_last_one_is_still_leaving() {
+    use std::os::fd::AsRawFd;
+    let s = Session::new();
+    s.json(&["server", "stop"]);
+    let state = s.root.join("state/herdr-core/test");
+    std::fs::create_dir_all(&state).unwrap();
+    let lock = std::fs::File::create(state.join("core.lock")).unwrap();
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
+    let leaving = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        drop(lock);
+    });
+    assert!(s.json(&["ls"])["terminals"].as_array().unwrap().is_empty());
+    leaving.join().unwrap();
+}

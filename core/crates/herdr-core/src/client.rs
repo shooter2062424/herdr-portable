@@ -91,8 +91,16 @@ fn connect_starting(paths: &Paths, explicit: bool) -> Result<Stream, RpcError> {
         return Err(err);
     }
     platform::may_autostart(explicit)?;
-    spawn_core(paths)?;
-    wait_for_socket(&paths.socket, "core").map_err(unavailable)
+    // A core started while the last one still holds the lock leaves at once
+    // (server.rs), so ask again: whoever gets the lock is the only one to stay.
+    let start = Instant::now();
+    loop {
+        spawn_core(paths)?;
+        match wait_for_socket_for(&paths.socket, "core", Duration::from_secs(1)) {
+            Err(_) if start.elapsed() < START_TIMEOUT => {}
+            result => return result.map_err(unavailable),
+        }
+    }
 }
 
 pub fn require_existing(paths: &Paths) -> Result<Stream, RpcError> {
@@ -189,14 +197,20 @@ pub fn spawn_detached(paths: &Paths, args: &[&str], log: &str) -> std::io::Resul
     platform::spawn_detached(cmd, log)
 }
 
+const START_TIMEOUT: Duration = Duration::from_secs(5);
+
 pub fn wait_for_socket(path: &std::path::Path, what: &str) -> Result<Stream, String> {
+    wait_for_socket_for(path, what, START_TIMEOUT)
+}
+
+fn wait_for_socket_for(path: &std::path::Path, what: &str, timeout: Duration) -> Result<Stream, String> {
     let start = Instant::now();
     loop {
         if let Ok(stream) = platform::connect(path) {
             return Ok(stream);
         }
-        if start.elapsed() > Duration::from_secs(5) {
-            return Err(format!("{what} did not start within 5 s"));
+        if start.elapsed() > timeout {
+            return Err(format!("{what} did not start within {} s", START_TIMEOUT.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(10));
     }
