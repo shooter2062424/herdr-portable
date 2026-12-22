@@ -79,7 +79,12 @@ class Portable:
 
     def call(self, method, params):
         request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}) + "\n"
-        reply = json.loads(self.run(self.core, "connect", input=request).splitlines()[0])
+        # Its stdin stays open until the reply: a Windows pipe can't be closed one way.
+        with subprocess.Popen([str(self.core), "connect"], env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8") as core:
+            core.stdin.write(request)
+            core.stdin.flush()
+            reply = json.loads(core.stdout.readline())
+            core.kill()
         if "error" in reply:
             sys.exit(f"FAILED: {method}: {reply['error']}")
         return reply["result"]
