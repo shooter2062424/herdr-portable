@@ -143,10 +143,6 @@ fn main() {
     };
     #[cfg(target_os = "macos")]
     core_bin::install_cli_link();
-    // A settings.json that can't be read says nothing about it: change nothing.
-    if let Ok(person) = &person {
-        agent_resume::sync(person.resume_agents);
-    }
     if core.is_ok() {
         update::after_update();
     }
@@ -155,6 +151,11 @@ fn main() {
     bench::start();
     if let Err(e) = mods::write_workspace() {
         eprintln!("herdr-app: cannot write {}: {e}", mods::app_dir().display());
+    }
+    // Read again: on a first start the folder above did not exist yet. A
+    // settings.json that can't be read says nothing about it: change nothing.
+    if let Ok(person) = settings::load_person() {
+        agent_resume::sync(person.resume_agents);
     }
 
     gpui_platform::application()

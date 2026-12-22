@@ -73,6 +73,10 @@ pub fn sync(on: bool) {
         };
         let before: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        // macOS runs a quarantined app from a random path that is gone next time.
+        if exe.components().any(|c| c.as_os_str() == "AppTranslocation") {
+            return Err("macOS runs Herdr from a temporary place; clear its quarantine first".into());
+        }
         let after = with_hook(&before, on.then(|| exe.to_string_lossy().into_owned()).as_deref())?;
         if after == before {
             return Ok(());
