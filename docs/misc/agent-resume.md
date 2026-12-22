@@ -7,7 +7,7 @@
 1. Herdr 啟動時，在 Claude Code 的 `settings.json` 加入 `SessionStart`、`SessionEnd` hook，兩者都執行 `herdr-app agent-hook`。其他設定不變。資料夾搬移後，下次啟動會更新路徑。
 2. Claude Code 開始 session 時，hook 在所在終端加上標籤 `hc.resume=claude --resume <session id>`。標籤由 core 存檔，重開機後仍在。
 3. 使用者自行離開 Claude（`/exit`、Ctrl+C、登出）時，hook 移除標籤。
-4. 重開機後開啟 Herdr，core 在原本的資料夾為每個終端開新的 shell。有 `hc.resume` 標籤的終端，等提示字元出現後輸入該指令一次，並移除標籤。Claude 恢復後，hook 會再次加上標籤。
+4. 重開機後開啟 Herdr，core 在原本的資料夾為每個終端開新的 shell。有 `hc.resume` 標籤的終端，等提示字元出現後輸入該指令一次，並移除標籤。shell 啟動時若有程式在提問（例如 `ssh-add` 要密碼），會等它結束。使用者若先開始使用該 shell，就不輸入指令。Claude 恢復後，hook 會再次加上標籤。
 
 程式位置：`app/src/agent_resume.rs`（hook）、`core/crates/herdr-core/src/kept.rs`（輸入指令）。
 
@@ -28,7 +28,8 @@
 ## 限制
 
 - 要開啟 Herdr（或執行任一 `hc` 指令）後才會恢復，不會在登入時自動啟動。
-- 只支援 Claude Code。
+- 只支援 Claude Code，且需要 2.1.139 以上（hook 的 `args` 欄位）。
+- Claude 若當掉或被強制結束，而它的 shell 還在，下次重開機仍會恢復該 session。
 - 恢復時不帶原本的命令列參數，例如 `--dangerously-skip-permissions` 或 `--model`。
 - hook 安裝前就開著的 session 沒有記錄，需重新開啟一次。
 - 還沒有任何對話的 session 沒有內容可恢復，`claude` 會顯示找不到該 session。
