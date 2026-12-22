@@ -1,9 +1,16 @@
 //! Lost kept records stay live without a holder until a replacement shell starts.
 use crate::holder_proto as proto;
+use crate::input::OUTPUT_SETTLE;
 use crate::runtime::{Core, now_ms};
 use crate::terminals::{KEEP_RETRY_MS, Terminal};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+/// The label naming the command that brings a lost program back, e.g.
+/// `claude --resume <id>`. Whoever knows the program sets it; core types it
+/// once into the replacement shell.
+const RESUME: &str = "hc.resume";
 
 impl Terminal {
     pub(crate) fn schedule_restart(&mut self, now: u64) {
@@ -79,6 +86,9 @@ impl Core {
             let Some(holder) = st.current() else { break };
             let instance = holder.instance.clone();
             let t = st.reg.terminals.get_mut(&id).expect("pending");
+            // Someone who kills just the program means to end it. Before a core
+            // start it was more likely the machine going down.
+            let resumes = t.labels.contains_key(RESUME) && (startup || t.reason.as_deref() != Some("signaled"));
             let env = crate::api::child_env(base_env.clone(), t.restart_env.clone());
             let cwd = t
                 .last_cwd
@@ -114,7 +124,49 @@ impl Core {
             if let Some(link) = st.link(id) {
                 link.send(&proto::json_frame(proto::SPAWN, id, &spawn));
             }
+            if resumes {
+                tokio::spawn(self.clone().resume(id, Instant::now()));
+            }
         }
+    }
+
+    /// Types a recovered terminal's resume command once its shell, spawned at
+    /// `since`, has printed its prompt and gone quiet.
+    async fn resume(self: Arc<Self>, id: u32, since: Instant) {
+        let deadline = Instant::now() + crate::templates::ready_timeout();
+        loop {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let st = self.lock();
+            let Some(t) = st.reg.terminals.get(&id).filter(|t| t.is_live() && t.holder.is_some()) else {
+                return; // lost again: the next recovery resumes it
+            };
+            let quiet = st.last_output.get(&id).is_some_and(|at| *at > since && at.elapsed() >= OUTPUT_SETTLE);
+            if t.pid.is_some() && quiet {
+                break;
+            }
+            if Instant::now() >= deadline {
+                eprintln!("core: {} not resumed: its shell never went quiet", t.address);
+                return;
+            }
+        }
+        let Some(command) = self.set_resume(id, None) else { return };
+        if let Err(e) = self.send(id, &command, false, None).await {
+            eprintln!("core: {} not resumed: {}", crate::terminals::address(id), e.message);
+            self.set_resume(id, Some(command));
+        }
+    }
+
+    /// Replaces the resume label; returns what it was.
+    fn set_resume(&self, id: u32, command: Option<String>) -> Option<String> {
+        let mut st = self.lock();
+        let was = st.reg.terminals.get(&id)?.clone();
+        let change = [(RESUME.to_owned(), command.unwrap_or_default())].into();
+        st.reg.label(id, &change).ok()?;
+        self.save(&st);
+        let labels = &st.reg.terminals[&id].labels;
+        let data = serde_json::json!({ "labels": labels });
+        self.emit_from(&mut st, "labels", id, data, Some(&was));
+        was.labels.get(RESUME).cloned()
     }
 }
 

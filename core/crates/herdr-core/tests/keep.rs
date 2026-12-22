@@ -375,3 +375,43 @@ fn stopped_kept_terminal_returns_at_next_start() {
     assert_eq!(r["state"], "live");
     wait_until("shell after start", || get(&s, &t)["pid"].is_number());
 }
+
+#[test]
+fn a_lost_kept_terminal_types_its_resume_command_once() {
+    let s = Session::new();
+    let resumed = run(&s, &["--keep", "sleep", "100"]);
+    let plain = run(&s, &["--keep", "sleep", "100"]);
+    s.json(&["label", &resumed, "hc.resume=echo resumed-$((40+2))"]);
+    let lose_everything = || {
+        let status = s.json(&["server", "status"]);
+        unsafe {
+            libc::kill(status["pid"].as_i64().unwrap() as i32, libc::SIGKILL);
+            libc::kill(status["holder"]["pid"].as_i64().unwrap() as i32, libc::SIGKILL);
+        }
+        wait_until("core gone", || !s.connect_ok());
+    };
+    lose_everything();
+    wait_until("resumed", || text(&s, &resumed).contains("resumed-42"));
+    assert!(get(&s, &resumed)["labels"].get("hc.resume").is_none(), "used up");
+    assert!(!text(&s, &plain).contains("resumed"));
+
+    let old = get(&s, &resumed)["pid"].as_i64().unwrap();
+    lose_everything();
+    wait_until("second shell", || get(&s, &resumed)["pid"].as_i64().is_some_and(|p| p != old));
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(!text(&s, &resumed).contains("resumed-42"), "typed once only");
+}
+
+#[test]
+fn killing_a_program_by_signal_does_not_resume_it() {
+    let s = Session::new();
+    let t = run(&s, &["--keep", "sleep", "100"]);
+    s.json(&["label", &t, "hc.resume=echo resumed-$((40+2))"]);
+    let old = get(&s, &t)["pid"].as_i64().unwrap();
+    unsafe {
+        libc::kill(old as i32, libc::SIGKILL);
+    }
+    wait_until("replacement shell", || get(&s, &t)["pid"].as_i64().is_some_and(|p| p != old));
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(!text(&s, &t).contains("resumed-42"));
+}
