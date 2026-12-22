@@ -53,8 +53,10 @@ echo "package: herdr-app $version for $target"
 for notice in LICENSE THIRD-PARTY-NOTICES; do
   [[ -s $notice ]] || { echo "package: $notice is missing or empty" >&2; exit 1; }
 done
-# Only release builds update themselves (src/update.rs).
-HERDR_APP_RELEASE=1 cargo build --release --locked ${triple:+--target "$triple"}
+# Only release builds update themselves (src/update.rs); the portable release
+# (../scripts/package) must not, or it would turn into upstream's.
+[[ -n ${HERDR_PORTABLE:-} ]] || export HERDR_APP_RELEASE=1
+cargo build --release --locked ${triple:+--target "$triple"}
 
 if [[ $os == linux ]]; then export TMPDIR=${TMPDIR:-/var/tmp}; fi
 work=$(mktemp -d)

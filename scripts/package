@@ -1,0 +1,77 @@
+#!/bin/bash
+# Builds herdr-app and herdr-core for this machine and packs both into one
+# portable zip: unzip it anywhere and start the app, which starts the core
+# beside it.
+#
+#   scripts/package <version>   -> dist/herdr-portable-<version>-<os>-<arch>.zip
+#
+# Runs in Git Bash on Windows. The app is built without HERDR_APP_RELEASE:
+# that build would update itself to upstream's release, which has no core
+# inside and no agent resume.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+version=${1:?usage: scripts/package <version>}
+exe=
+case "$(uname -s)" in
+  Linux) os=linux ;;
+  Darwin) os=macos ;;
+  MINGW* | MSYS* | CYGWIN*) os=windows exe=.exe ;;
+  *) echo "package: unsupported OS $(uname -s)" >&2; exit 1 ;;
+esac
+case "$(uname -m)" in
+  x86_64 | amd64) arch=x86_64 ;;
+  arm64 | aarch64) arch=aarch64 ;;
+  *) echo "package: unsupported CPU $(uname -m)" >&2; exit 1 ;;
+esac
+case "$os-$arch" in
+  linux-*) core_target=$arch-unknown-linux-musl ;; # static, like upstream's releases
+  macos-aarch64) core_target=aarch64-apple-darwin ;;
+  windows-x86_64) core_target=x86_64-pc-windows-msvc ;;
+  *) echo "package: no build for $os-$arch" >&2; exit 1 ;;
+esac
+
+(cd core && cargo build --release --locked --target "$core_target" -p herdr-core)
+if [[ $os == macos ]]; then
+  (cd app && HERDR_PORTABLE=1 scripts/package) # the bundle: Herdr.app
+elif [[ $os == windows ]]; then
+  # A clean Windows has no Visual C++ runtime: put it inside, as the core does.
+  (cd app && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked)
+else
+  (cd app && cargo build --release --locked)
+fi
+core_bin=core/target/$core_target/release/herdr-core$exe
+
+name=herdr-portable-$version-$os-$arch
+stage=dist/$name
+rm -rf "$stage" "dist/$name.zip"
+mkdir -p "$stage/licenses"
+bin=$stage
+if [[ $os == macos ]]; then
+  tar -xzf app/dist/herdr-app-macos-aarch64.tar.gz -C "$stage"
+  bin=$stage/Herdr.app/Contents/MacOS
+else
+  cp "app/target/release/herdr-app$exe" "$bin/"
+fi
+cp "$core_bin" "$bin/herdr-core$exe"
+cp "$core_bin" "$bin/hc$exe"
+if [[ $os == windows ]]; then
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File core/scripts/fetch-conpty.ps1 -Dest "$stage"
+  cp core/distribution/windows/* "$stage/licenses/"
+elif [[ $os == macos ]]; then
+  codesign --force --sign - "$bin/herdr-core" "$bin/hc"
+  codesign --force --sign - "$stage/Herdr.app"
+fi
+cp LICENSE "$stage/licenses/herdr-portable-LICENSE"
+cp app/LICENSE "$stage/licenses/herdr-app-LICENSE"
+cp app/THIRD-PARTY-NOTICES "$stage/licenses/herdr-app-THIRD-PARTY-NOTICES"
+cp core/LICENSE "$stage/licenses/herdr-core-LICENSE"
+cp core/crates/herdr-core/THIRD-PARTY-NOTICES "$stage/licenses/herdr-core-THIRD-PARTY-NOTICES"
+cp docs/misc/portable.md "$stage/README.md"
+
+cd dist
+case $os in
+  windows) "$SYSTEMROOT/System32/tar.exe" -a -cf "$name.zip" "$name" ;;
+  *) zip -qry "$name.zip" "$name" ;;
+esac
+echo "package: dist/$name.zip"
