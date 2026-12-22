@@ -1,6 +1,6 @@
 //! Lost kept records stay live without a holder until a replacement shell starts.
 use crate::holder_proto as proto;
-use crate::input::OUTPUT_SETTLE;
+use crate::input::{OUTPUT_SETTLE, PASTE_GAP, Step};
 use crate::runtime::{Core, now_ms};
 use crate::terminals::{KEEP_RETRY_MS, Terminal};
 use std::sync::Arc;
@@ -82,13 +82,15 @@ impl Core {
             .filter(|t| t.is_live() && t.keep && t.holder.is_none() && (startup || t.restart_after_ms <= now_ms()))
             .map(|t| t.id())
             .collect();
+        let mut dropped = Vec::new();
         for id in ids {
             let Some(holder) = st.current() else { break };
             let instance = holder.instance.clone();
             let t = st.reg.terminals.get_mut(&id).expect("pending");
             // Someone who kills just the program means to end it. Before a core
             // start it was more likely the machine going down.
-            let resumes = t.labels.contains_key(RESUME) && (startup || t.reason.as_deref() != Some("signaled"));
+            let ended = !startup && t.reason.as_deref() == Some("signaled");
+            let resumes = t.labels.contains_key(RESUME);
             let env = crate::api::child_env(base_env.clone(), t.restart_env.clone());
             let cwd = t
                 .last_cwd
@@ -124,49 +126,77 @@ impl Core {
             if let Some(link) = st.link(id) {
                 link.send(&proto::json_frame(proto::SPAWN, id, &spawn));
             }
-            if resumes {
-                tokio::spawn(self.clone().resume(id, Instant::now()));
+            match (resumes, ended) {
+                (true, false) => drop(tokio::spawn(self.clone().resume(id, Instant::now()))),
+                (true, true) => dropped.push(id),
+                (false, _) => {}
             }
+        }
+        drop(st);
+        for id in dropped {
+            self.clear_resume(id);
         }
     }
 
     /// Types a recovered terminal's resume command once its shell, spawned at
-    /// `since`, has printed its prompt and gone quiet.
+    /// `since`, waits at its prompt: it printed something, went quiet, and is
+    /// not running something else (an ssh-add asking for a passphrase).
+    /// A person who uses the shell first keeps it, and the command is dropped.
     async fn resume(self: Arc<Self>, id: u32, since: Instant) {
-        let deadline = Instant::now() + crate::templates::ready_timeout();
-        loop {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            let st = self.lock();
-            let Some(t) = st.reg.terminals.get(&id).filter(|t| t.is_live() && t.holder.is_some()) else {
-                return; // lost again: the next recovery resumes it
+        let command = |st: &crate::runtime::State| st.reg.terminals.get(&id)?.labels.get(RESUME).cloned();
+        let Some(resume) = command(&self.lock()) else { return };
+        let person = |st: &crate::runtime::State, at| st.gates.get(&id).is_some_and(|g| g.person_since(at));
+        let (mut seen, mut was_busy) = (since, false);
+        let taken = loop {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let shell = {
+                let st = self.lock();
+                let Some(t) = st.reg.terminals.get(&id).filter(|t| t.is_live() && t.holder.is_some()) else {
+                    return; // lost again: the next recovery resumes it
+                };
+                t.pid
             };
-            let quiet = st.last_output.get(&id).is_some_and(|at| *at > since && at.elapsed() >= OUTPUT_SETTLE);
-            if t.pid.is_some() && quiet {
-                break;
+            let Some(shell) = shell.map(|pid| pid as i32) else { continue };
+            // Line editors turn bracketed paste on just while they read a line.
+            // Without it, a child means busy: shells may run their startup
+            // files' programs in their own process group.
+            let mut busy = self.foreground(id).await != shell;
+            if !busy && !self.lock().screens.get(&id).is_some_and(|s| s.dec_mode(2004)) {
+                busy = crate::sweep::has_child(shell);
             }
-            if Instant::now() >= deadline {
-                eprintln!("core: {} not resumed: its shell never went quiet", t.address);
-                return;
+            let st = self.lock();
+            // Keys typed while the shell was busy answered that program.
+            if person(&st, seen) && !was_busy {
+                break true;
             }
-        }
-        let Some(command) = self.set_resume(id, None) else { return };
-        if let Err(e) = self.send(id, &command, false, None).await {
+            let quiet = |at: &Instant| *at > since && at.elapsed() >= OUTPUT_SETTLE;
+            if !busy && st.last_output.get(&id).is_some_and(quiet) {
+                break false;
+            }
+            (seen, was_busy) = (Instant::now(), busy);
+        };
+        let typed = self.type_in(id, Duration::ZERO, false, |st, t| {
+            if taken || (person(st, seen) && !was_busy) || t.labels.get(RESUME) != Some(&resume) {
+                return Ok(((), Vec::new()));
+            }
+            let screen = st.screens.get(&id).expect("live terminal has a screen");
+            let text = crate::input::paste(screen.dec_mode(2004), &resume);
+            Ok(((), vec![Step::Write(text), Step::Pause(PASTE_GAP), Step::Write(b"\r".to_vec())]))
+        });
+        if let Err(e) = typed.await {
             eprintln!("core: {} not resumed: {}", crate::terminals::address(id), e.message);
-            self.set_resume(id, Some(command));
+        } else if command(&self.lock()).as_ref() == Some(&resume) {
+            self.clear_resume(id); // not one an agent the person started set meanwhile
         }
     }
 
-    /// Replaces the resume label; returns what it was.
-    fn set_resume(&self, id: u32, command: Option<String>) -> Option<String> {
+    fn clear_resume(&self, id: u32) {
         let mut st = self.lock();
-        let was = st.reg.terminals.get(&id)?.clone();
-        let change = [(RESUME.to_owned(), command.unwrap_or_default())].into();
-        st.reg.label(id, &change).ok()?;
+        let Some(was) = st.reg.terminals.get(&id).cloned() else { return };
+        let _ = st.reg.label(id, &[(RESUME.to_owned(), String::new())].into());
         self.save(&st);
-        let labels = &st.reg.terminals[&id].labels;
-        let data = serde_json::json!({ "labels": labels });
+        let data = serde_json::json!({ "labels": st.reg.terminals[&id].labels });
         self.emit_from(&mut st, "labels", id, data, Some(&was));
-        was.labels.get(RESUME).cloned()
     }
 }
 

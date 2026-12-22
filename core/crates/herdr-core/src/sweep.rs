@@ -68,6 +68,17 @@ pub fn members(_: &[String]) -> Vec<i32> {
     Vec::new()
 }
 
+/// Whether `pid` has a running child. Windows: not looked at.
+#[cfg(windows)]
+pub fn has_child(_: i32) -> bool {
+    false
+}
+
+#[cfg(unix)]
+pub fn has_child(pid: i32) -> bool {
+    processes().iter().any(|(_, parent, _)| *parent == pid)
+}
+
 /// Hang up, then terminate, then kill every process carrying one of
 /// `tokens`, looking again before each step (they may fork). Returns once none
 /// remain or KILL had its time.

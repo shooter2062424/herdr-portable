@@ -414,4 +414,47 @@ fn killing_a_program_by_signal_does_not_resume_it() {
     wait_until("replacement shell", || get(&s, &t)["pid"].as_i64().is_some_and(|p| p != old));
     std::thread::sleep(std::time::Duration::from_millis(1500));
     assert!(!text(&s, &t).contains("resumed-42"));
+    assert!(get(&s, &t)["labels"].get("hc.resume").is_none(), "nor after the next reboot");
+}
+
+/// A session whose recovered shell is bash with `rc` as its startup file, and a
+/// terminal that is lost with a resume command.
+fn lost_with_rc(rc: &str) -> (Session, String) {
+    let s = Session::new();
+    let t = run(&s, &["--keep", "sleep", "100"]);
+    s.json(&["label", &t, "hc.resume=echo resumed-$((40+2))"]);
+    let file = s.root.join("rc");
+    std::fs::write(&file, rc).unwrap();
+    let config = s.root.join("config/herdr-core/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(&config, format!("shell = [\"bash\", \"--rcfile\", {:?}, \"-i\"]", file.display().to_string()))
+        .unwrap();
+    let holder = s.json(&["server", "status"])["holder"]["pid"].as_i64().unwrap();
+    unsafe {
+        libc::kill(holder as i32, libc::SIGKILL);
+    }
+    (s, t)
+}
+
+#[test]
+fn a_question_asked_while_the_shell_starts_is_not_answered_with_the_resume_command() {
+    let (s, t) = lost_with_rc("sh -c 'printf passphrase:; read x; echo got-[$x]'\n");
+    wait_until("the question", || text(&s, &t).contains("passphrase:"));
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(!text(&s, &t).contains("got-"), "{}", text(&s, &t));
+    let mut person = framed::Viewer::attach(&s, &t, 80, 24, serde_json::json!({}));
+    person.typed(b"secret\r");
+    wait_until("resumed after the answer", || text(&s, &t).contains("resumed-42"));
+    assert!(text(&s, &t).contains("got-[secret]"));
+}
+
+#[test]
+fn a_person_who_uses_the_recovered_shell_first_keeps_it() {
+    let (s, t) = lost_with_rc("PS1='ready> '\n");
+    wait_until("the prompt", || text(&s, &t).contains("ready>"));
+    let mut person = framed::Viewer::attach(&s, &t, 80, 24, serde_json::json!({}));
+    person.typed(b"cat\r");
+    wait_until("the label is dropped", || get(&s, &t)["labels"].get("hc.resume").is_none());
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(!text(&s, &t).contains("resumed"), "{}", text(&s, &t));
 }
