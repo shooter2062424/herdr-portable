@@ -341,10 +341,11 @@ fn a_program_that_never_reads_its_input_stalls_nobody() {
 #[test]
 fn keys_follow_the_programs_keyboard_modes() {
     let s = session();
-    let t = s.json(&["run", "--bg", "sh", "-c", "printf '\\033[?1h'; stty raw -echo; printf ready; od -An -c"])["address"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let t =
+        s.json(&["run", "--bg", "sh", "-c", "printf '\\033[?1h'; stty raw -echo; printf ready; od -An -c"])["address"]
+            .as_str()
+            .unwrap()
+            .to_string();
     shows(&s, &t, "ready"); // before raw mode, ctrl+c would end it
     s.json(&["keys", &t, "up", "ctrl+c", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a"]);
     shows(&s, &t, "033   O   A 003   a");
