@@ -16,6 +16,10 @@ export function exec(command: string, args?: string[], options?: { cwd?: string;
 /** Runs `hc` (herdr-core) with the given arguments. Add "--json" for machine output. */
 export function hc(args: string[]): Promise<ExecResult>;
 
+/** Commands of the portable release (`herdr-app portable` lists them), e.g.
+ *  `portable(["update", "check"])`. Resolves with the answer, rejects with the reason. */
+export function portable(args: string[]): Promise<any>;
+
 /** The user's home directory. */
 export function home(): string;
 /** The app's folder (`~/.config/herdr-app`, or `$HERDR_APP_HOME`): settings.json, keys.json, layouts/. */

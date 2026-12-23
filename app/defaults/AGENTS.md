@@ -1069,6 +1069,10 @@ What's about the user, never a look:
   terminal content, names of files, folders, spaces or the person's own
   mods; nothing from herdr-core. `DO_NOT_TRACK=1` or `HERDR_TELEMETRY=0`
   turns it off for one run. A build from source never sends.
+- `agent_control`: `false` removes the `herdr-portable` skill that Herdr keeps
+  in the agents' skill folders (`~/.claude/skills`, `~/.agents/skills`; default
+  `true`), from the next start. The skill teaches them to drive this window,
+  start other agents and share the browser tab.
 - `resume_agents`: `false` stops Herdr bringing Claude Code sessions back
   after a reboot (default `true`), from the next start. While on, each start
   keeps a `herdr-app agent-hook` entry for SessionStart in Claude Code's own

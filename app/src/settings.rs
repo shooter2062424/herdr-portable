@@ -406,6 +406,9 @@ pub struct Person {
     /// Bring Claude Code sessions back after a reboot (agent_resume.rs). On unless set to false.
     #[serde(skip_serializing_if = "is_true")]
     pub resume_agents: bool,
+    /// Keep the skill that teaches agents to control Herdr installed (portable/agent_control.rs). On unless set to false.
+    #[serde(skip_serializing_if = "is_true")]
+    pub agent_control: bool,
     /// Allow terminal programs (including remote ones) to copy text locally.
     #[serde(skip_serializing_if = "is_true")]
     pub clipboard_write: bool,
@@ -503,6 +506,7 @@ impl Default for Person {
             ui_font: None,
             telemetry: true,
             resume_agents: true,
+            agent_control: true,
             clipboard_write: true,
             copy_on_select: true,
             pane_scrollbars: true,
@@ -1346,7 +1350,7 @@ mod tests {
     /// settings.json key.
     #[test]
     fn the_guide_explains_every_setting() {
-        let all = Person { core: Some(String::new()), wsl: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), font_weight: Some(400), font_weight_bold: Some(700), ui_font: Some(String::new()), telemetry: false, resume_agents: false, clipboard_write: false, copy_on_select: false, appearance: Appearance::Light, updates: UpdateMode::Off, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), layouts: serde_json::json!({"example":{"compact":true}}), ..Person::default() };
+        let all = Person { core: Some(String::new()), wsl: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), font_weight: Some(400), font_weight_bold: Some(700), ui_font: Some(String::new()), telemetry: false, resume_agents: false, agent_control: false, clipboard_write: false, copy_on_select: false, appearance: Appearance::Light, updates: UpdateMode::Off, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), layouts: serde_json::json!({"example":{"compact":true}}), ..Person::default() };
         let keys: Vec<String> = serde_json::to_value(&all).unwrap().as_object().unwrap().keys().cloned().collect();
         let guide = include_str!("../defaults/AGENTS.md");
         let section = guide.split("## The person").nth(1).and_then(|s| s.split("\n## ").next()).unwrap_or_default();

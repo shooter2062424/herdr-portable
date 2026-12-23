@@ -106,6 +106,12 @@ impl Staged {
         for folder in ["mods", "frame"] {
             for entry in std::fs::read_dir(self.0.join(folder)).unwrap() {
                 let entry = entry.unwrap();
+                // The community's mods (../scripts/community-mods.json) call programs these fixtures
+                // don't stand in for: scripts/smoke.py loads them in the real app instead.
+                let community = include_str!("../../../scripts/community-mods.json");
+                if community.contains(&format!("mods/{}\"", entry.file_name().to_str().unwrap())) {
+                    continue;
+                }
                 assert!(entry.path().join("main.js").is_file(), "missing main.js: {:?}", entry.path());
                 entries.push(format!("{folder}/{}", entry.file_name().to_str().unwrap()));
             }
@@ -235,6 +241,7 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
     module = module.async_function("knownAgents", |_| Ok(async { Ok(HostValue::Array(vec![])) }));
     module = module.async_function("pickFolder", |_| Ok(async { Ok(HostValue::Null) }));
     module = module.async_function("pickFiles", |_| Ok(async { Ok(HostValue::Null) }));
+    module = module.async_function("portable", |_| Ok(std::future::pending::<herdr_shell::HostResult>()));
     module = module.async_function("nextCommand", |_| Ok(std::future::pending::<herdr_shell::HostResult>()));
     module = module.cancellable_async_function("watchFolder", HostValue::Array(vec![]), |_| Ok(std::future::pending::<herdr_shell::HostResult>()));
     for name in ["exec", "hc", "readTextFile", "writeTextFile", "sendFeedback"] {
@@ -1730,12 +1737,7 @@ fn duplicate_element_negative_control(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn shipped_layouts_and_keys(cx: &mut gpui::TestAppContext) {
-    let staged = Staged::new();
-    let mods: BTreeSet<_> = staged
-        .entries()
-        .into_iter()
-        .filter_map(|p| p.strip_prefix("mods/").map(str::to_owned))
-        .collect();
+    let mods: BTreeSet<_> = DEFAULT_MODS.iter().filter_map(|(path, _)| path.split_once('/')).map(|(name, _)| name.to_owned()).collect();
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("defaults/layouts");
     let mut layouts = BTreeSet::new();
     fn references(v: &Value, mods: &BTreeSet<String>) {
@@ -1767,7 +1769,14 @@ fn shipped_layouts_and_keys(cx: &mut gpui::TestAppContext) {
         layouts.insert(path.file_stem().unwrap().to_str().unwrap().to_owned());
     }
     assert_eq!(layouts, crate::window::shipped_layouts().into_iter().map(str::to_owned).collect());
-    let mod_commands = ["ribbon.next"];
+    // A mod answers `<mod>.<command>`: it has to ship, and name the command somewhere in its code.
+    let answers = |name: &str| {
+        name.split_once('.').is_some_and(|(owner, command)| {
+            DEFAULT_MODS.iter().any(|(path, code)| {
+                path.strip_prefix(owner).is_some_and(|rest| rest.starts_with('/') && rest.ends_with(".js")) && String::from_utf8_lossy(code).contains(command)
+            })
+        })
+    };
     for text in [
         include_str!("../../defaults/keys.json"),
         include_str!("../../defaults/keys.macos.json"),
@@ -1792,7 +1801,7 @@ fn shipped_layouts_and_keys(cx: &mut gpui::TestAppContext) {
                     action == "terminal"
                         || action.starts_with("send:")
                         || crate::commands::COMMANDS.iter().any(|c| c.name == name)
-                        || (mod_commands.contains(&name) && mods.contains(name.split('.').next().unwrap())),
+                        || answers(name),
                     "unknown shipped key action {action}"
                 );
             }

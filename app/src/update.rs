@@ -762,7 +762,7 @@ pub fn relaunch() -> bool {
 fn relaunch_exe(root: Option<PathBuf>, expected: Option<&str>) -> Option<PathBuf> {
     match (root, expected) {
         (Some(root), _) => Some(exe_in(&root)),
-        (None, None) => std::env::current_exe().ok(),
+        (None, None) => Some(crate::portable::exe()),
         (None, Some(_)) => None,
     }
 }

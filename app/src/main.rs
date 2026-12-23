@@ -17,6 +17,7 @@ mod model;
 mod mirror;
 mod mirror_sync;
 mod place;
+mod portable;
 mod persist;
 #[cfg(any(target_os = "macos", test))]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -56,6 +57,7 @@ Usage:
   herdr-app commands               every command, its arguments, what it does
   herdr-app status                 what the window shows, and any errors
   herdr-app shot [file.png]        save the current window frame (default: herdr-shot.png)
+  herdr-app portable               portable release: updates, mods from GitHub, agent skill
   herdr-app check <mod folder>     load a mod once and report what's wrong
   herdr-app --skill                Agent Skill: driving the window, and where hc fits
   herdr-app --version
@@ -139,6 +141,9 @@ fn main() {
     if matches!(args.get(1).map(String::as_str), Some("do" | "status" | "ls" | "commands" | "feedback" | "shot")) {
         std::process::exit(control::client(&args[1..]));
     }
+    if args.get(1).map(String::as_str) == Some("portable") {
+        std::process::exit(portable::client(&args[2..]));
+    }
     // Run by Claude Code, not by people: not in --help.
     if args.get(1).map(String::as_str) == Some(agent_resume::COMMAND) {
         return agent_resume::hook();
@@ -210,6 +215,7 @@ fn main() {
     // settings.json that can't be read says nothing about it: change nothing.
     if let Ok(person) = settings::load_person() {
         agent_resume::sync(person.resume_agents);
+        portable::start(person.agent_control);
     }
 
     gpui_platform::application()

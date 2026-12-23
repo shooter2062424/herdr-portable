@@ -61,6 +61,11 @@ pub fn note_fonts(cx: &gpui::App) {
     *FONTS.lock().unwrap() = names;
 }
 
+/// Whether a mod of this name comes with Herdr.
+pub fn ships(name: &str) -> bool {
+    DEFAULT_MODS.iter().any(|(path, _)| path.split('/').next() == Some(name))
+}
+
 /// The app's home: `$HERDR_APP_HOME` (tests, experiments), else
 /// `$XDG_CONFIG_HOME/herdr-app`, else `~/.config/herdr-app`, on every OS.
 pub fn app_dir() -> PathBuf {
@@ -1393,6 +1398,12 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .async_function("hc", |a| {
             if checking() { tracing::warn!("check: mod called hc; it runs for real"); }
             Ok(exec_future("hc".into(), strings(a.get(0)), None, None, EXEC_LIMIT))
+        })
+        .async_function("portable", |a| {
+            let args = strings(a.get(0));
+            let (tx, rx) = async_channel::bounded(1);
+            std::thread::spawn(move || tx.send_blocking(crate::portable::run(&args)));
+            Ok(async move { rx.recv().await.map_err(|_| HostError::new("the command was lost"))?.map(|v| to_host(&v)).map_err(HostError::new) })
         })
         .function("checking", |_| Ok(HostValue::Bool(checking())))
         .function("home", |_| Ok(home().to_string_lossy().into_owned().into()))

@@ -156,9 +156,14 @@ fn launch_failure(record: &Value, output: &str) -> Option<String> {
 /// sidebar, tab bar).
 const LAYOUTS: &[(&str, &str)] = &[
     ("main", include_str!("../defaults/layouts/main.json")),
+    ("studio", include_str!("../defaults/layouts/studio.json")),
     ("terminals", include_str!("../defaults/layouts/terminals.json")),
     ("win98", include_str!("../defaults/layouts/win98.json")),
 ];
+
+/// The layout of someone who never picked one: the portable release's.
+/// Upstream's tests describe upstream's window, so they start on `main`.
+const FIRST_LAYOUT: &str = if cfg!(test) { "main" } else { "studio" };
 
 /// Pictures shipped layouts name as their `preview`, written beside them.
 const LAYOUT_PREVIEWS: &[(&str, &str)] = &[("win98.svg", include_str!("../defaults/layouts/win98.svg"))];
@@ -1167,7 +1172,7 @@ impl AppWindow {
         let name = mods::shared("layout").and_then(|v| v.as_str().map(str::to_owned)).filter(|n| layout_path(n).exists());
         // A layout whose mods are gone starts on Herdr's instead of a wall of errors.
         let gone = name.as_deref().map(missing_mods).unwrap_or_default();
-        self.load_layout(if gone.is_empty() { name.as_deref().unwrap_or("main") } else { "main" });
+        self.load_layout(if gone.is_empty() { name.as_deref().unwrap_or(FIRST_LAYOUT) } else { "main" });
         // Prepare the look without mounting mods. The first sync uses these
         // options and the saved clicks on the selected layout.
         self.read_config(cx);
@@ -1686,6 +1691,8 @@ impl AppWindow {
         self.folders.iter().filter(move |(id, found)| {
             eligible && !found.link_rules.is_empty()
                 && !self.failed_link_enrollments.contains(*id)
+                // One that ships is for layouts that name it: a person's own file isn't changed for it.
+                && !mods::ships(id)
                 && !self.seen.contains(&format!("links:{id}"))
         }).map(|(id, _)| id)
     }

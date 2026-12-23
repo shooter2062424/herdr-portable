@@ -132,6 +132,7 @@ import {
   feedbackPickImages,
   feedbackAttachImages,
   feedbackClearImages,
+  portable,
   sendFeedback,
   settings,
   keys,
@@ -487,6 +488,7 @@ export default class KitchenSink extends View {
       await readTextFile("/fixture/app/settings.json");
       await writeTextFile("/fixture/app/ks.txt", "ok", null);
       await knownAgents();
+      await portable(["agents", "status"]);
       await pickFolder({ prompt: "Pick" });
       await pickFiles({ prompt: "Pick", multiple: true });
       await feedbackPickImages();
