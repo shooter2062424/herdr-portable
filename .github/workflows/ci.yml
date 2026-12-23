@@ -207,5 +207,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum *.zip *.tar.gz > SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.tar.gz dist/SHA256SUMS --verify-tag \
-            --title "Herdr Portable $GITHUB_REF_NAME" --notes-file docs/misc/release-notes.md
+          title="Herdr Portable $GITHUB_REF_NAME" notes=docs/misc/release-notes.md
+          # The release exists already when its tag was made on GitHub's releases page.
+          # SHA256SUMS goes last: the updater needs it, so it never sees half a release.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.zip dist/*.tar.gz --clobber
+            gh release upload "$GITHUB_REF_NAME" dist/SHA256SUMS --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file "$notes"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.tar.gz dist/SHA256SUMS --verify-tag --title "$title" --notes-file "$notes"
+          fi

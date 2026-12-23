@@ -128,10 +128,16 @@ cd app && just api-update
 
 1. 更新 `docs/misc/release-notes.md`、`docs/todo.md`、`docs/done.md`。
 2. 確認 CI 全部通過。
-3. 推送 tag：
+3. 建立 tag，擇一：
+   - GitHub 網頁：**Releases → Draft a new release → Choose a tag**，輸入 `v1.2.3` 並選 **Create new tag**，**Target** 選要發佈的分支，按 **Publish release**。
+   - 本機：
 
-   ```sh
-   git tag v1.2.3 && git push origin v1.2.3
-   ```
+     ```sh
+     git tag v1.2.3 && git push origin v1.2.3
+     ```
 
-CI 會重新測試、打包並建立 GitHub release。使用者視窗左下角的更新按鈕會在一小時內出現。
+CI 會重新測試、打包，約 30 分鐘後把檔案與說明放進該 release。任一平台沒通過就不會有檔案。使用者視窗左下角的更新按鈕會在一小時內出現。
+
+雲端的 Claude Code session 不能推送 tag，這一步要由人來做。
+
+macOS 工作若顯示 `cancelled`，通常是 GitHub 沒有可用機器：在該次執行按 **Re-run failed jobs**。
