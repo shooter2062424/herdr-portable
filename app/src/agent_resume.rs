@@ -202,7 +202,9 @@ impl Hook {
     fn entry(self, exe: &str) -> Value {
         let command = if cfg!(windows) {
             // The same words in cmd and in PowerShell: agents differ in which one they use.
-            format!("powershell -NoProfile -Command \"& '{}' {COMMAND} {}\"", exe.replace('\'', "''"), self.id())
+            // PowerShell waits for a windowed program only when it reads its output; else it is
+            // gone before the hook can look up who ran it.
+            format!("powershell -NoProfile -Command \"& '{}' {COMMAND} {} | Out-Null\"", exe.replace('\'', "''"), self.id())
         } else {
             format!("'{}' {COMMAND} {}", exe.replace('\'', r"'\''"), self.id())
         };
