@@ -2,67 +2,78 @@
 // version runs, looks for a newer release now and then, and installs it on click.
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { checking, layout, nextCommand, notify, openOverlay, portable, run, theme } from "herdr";
+import { checking, layout, nextCommand, notify, openOverlay, portable, run, setShared, theme } from "herdr";
 import { reason } from "./kit.js";
+import { UPDATE } from "./update.js";
 
 const EVERY = 60 * 60 * 1000;
 const ICON = (name) => `mods/workspace-chrome/${name}.svg`;
-const DIALOG = { kind: "dialog", width: 720, height: 0.8 };
+const SIZES = { update: { width: 440, height: 390 } };
 const find = (node, id) => (node?.id === id ? node : (node?.children ?? []).map((c) => find(c, id)).find(Boolean));
 
-export const open = (view) => openOverlay({ mod: "studio", props: { view }, ...DIALOG });
+export const open = (view) => openOverlay({ mod: "studio", props: { view }, kind: "dialog", ...(SIZES[view] ?? { width: 720, height: 0.8 }) });
 
 export class Bar {
   constructor(cx) {
-    this.update = { state: "idle" }; // idle, checking, current, available, installing, installed, failed, source
+    // state: idle, checking, current, available, installing, installed, failed (the check), source
+    this.update = { state: "idle" };
     if (checking()) return;
+    this.set(cx, this.update);
     cx.spawn((cx) => this.check(cx, true));
     cx.timer.every(EVERY, (cx) => cx.spawn((cx) => this.check(cx, true)));
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
-        if (command === "update") await this.press(cx);
-        else if (["mods", "orchestrate", "setup"].includes(command)) open(command);
+        if (command === "update") cx.spawn((cx) => this.press(cx));
+        else if (command === "install") cx.spawn((cx) => this.install(cx));
+        else if (["mods", "orchestrate"].includes(command)) open(command);
+        else if (command === "integrations") run("app.settings", { section: "integrations" });
       }
     });
+  }
+
+  // The update dialog and Settings show the same state.
+  set(cx, update) {
+    this.update = update;
+    setShared(UPDATE, update);
+    cx.notify();
   }
 
   async check(cx, quiet) {
     if (["checking", "installing", "installed"].includes(this.update.state)) return;
     const before = this.update;
-    this.update = { ...before, state: "checking" };
-    cx.notify();
+    this.set(cx, { ...before, state: "checking" });
     try {
-      const r = await portable(["update", "check"]);
-      this.update = { ...r, state: r.newer ? "available" : "current" };
+      const { notes: _long, ...r } = await portable(["update", "check"]);
+      this.set(cx, { ...r, state: r.newer ? "available" : "current" });
     } catch (e) {
       // A copy built from source has no releases to follow: nothing to say about it.
       const source = reason(e).includes("not a portable release");
-      this.update = source ? { state: "source" } : { ...before, state: before.newer ? "available" : "failed", error: reason(e) };
+      this.set(cx, source ? { state: "source" } : { ...before, state: before.newer ? "available" : "failed", error: reason(e) });
       if (!quiet) notify({ title: "Couldn't check for updates", body: reason(e), level: "error" });
     }
-    cx.notify();
   }
 
   async press(cx) {
-    if (this.update.state === "installed") return run("app.restart");
-    if (this.update.state !== "available") {
-      await this.check(cx, false);
-      if (this.update.state === "current") notify({ title: "Up to date", body: `Herdr Portable ${this.update.current}` });
-      return;
-    }
-    const wanted = this.update;
-    this.update = { ...wanted, state: "installing" };
-    cx.notify();
+    const { state } = this.update;
+    if (state === "installing" || state === "installed") return open("update");
+    if (state === "available") return this.install(cx);
+    await this.check(cx, false);
+    if (this.update.state === "current") notify({ title: "Up to date", body: `Herdr Portable ${this.update.current}` });
+    if (this.update.state === "source") notify({ title: "This copy was built from source", body: "It doesn't update itself." });
+  }
+
+  async install(cx) {
+    if (this.update.state !== "available") return;
+    const wanted = { ...this.update, error: null };
+    this.set(cx, { ...wanted, state: "installing" });
+    open("update");
     try {
       const r = await portable(["update", "apply"]);
-      this.update = { ...wanted, state: "installed" };
-      notify({ title: `Herdr Portable ${r.version} is ready`, body: r.core ? `Restart Herdr. herdr-core restarts later: ${r.core}` : "Restart Herdr to use it. Your terminals keep running.", action: { name: "app.restart" } });
+      this.set(cx, { ...wanted, state: "installed", core: r.core });
     } catch (e) {
-      this.update = { ...wanted, state: "available", error: reason(e) };
-      notify({ title: "The update wasn't installed", body: reason(e), level: "error" });
+      this.set(cx, { ...wanted, state: "available", error: reason(e) });
     }
-    cx.notify();
   }
 
   updateButton(t, narrow) {
@@ -73,7 +84,7 @@ export class Bar {
       checking: ["Checking…", "Looking for a newer release"],
       current: [u.current, `Herdr Portable ${u.current} is the latest. Click to check again.`],
       available: [`Update ${u.latest}`, u.error ? `Didn't install: ${u.error}. Click to try again.` : `You have ${u.current}. Click to download and install ${u.latest}.`],
-      installing: ["Installing…", "Downloading and checking the new version"],
+      installing: ["Installing…", "Click to see how far it is"],
       installed: ["Restart", "Restart Herdr into the new version. Terminals keep running."],
       failed: ["Updates", `Couldn't check: ${u.error}. Click to try again.`],
       source: ["Source build", "This copy isn't a portable release, so it doesn't update itself."],
@@ -100,6 +111,6 @@ export class Bar {
       .child(tool("flow", "mods/agent-flow/flow.svg", "Agent flow: who works for whom", () => run("mod.open", { name: "agent-flow" })))
       .child(tool("web", "mods/studio/web.svg", "New web tab", () => run("mod.open", { name: "webtab-new" })))
       .child(tool("mods", "mods/studio/mods.svg", "Mods from GitHub", () => open("mods")))
-      .child(tool("setup", "mods/studio/setup.svg", "Agent control and tools", () => open("setup")));
+      .child(tool("setup", "mods/studio/setup.svg", "Integrations: agents and tools", () => run("app.settings", { section: "integrations" })));
   }
 }

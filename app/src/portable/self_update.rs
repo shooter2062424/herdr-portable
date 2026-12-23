@@ -14,6 +14,31 @@ const MARKER: &str = "herdr-portable.json";
 /// so that moving them never crosses a disk.
 const WORK: &str = ".herdr-update";
 
+/// How far `apply` is, for the window to show. Only the download has a size
+/// to count; the other steps take moments.
+#[derive(Default)]
+struct Progress {
+    step: &'static str,
+    /// While downloading: the file as it grows, and its full size.
+    download: Option<(PathBuf, u64)>,
+}
+
+static PROGRESS: std::sync::Mutex<Progress> = std::sync::Mutex::new(Progress { step: "", download: None });
+
+fn step(step: &'static str, download: Option<(PathBuf, u64)>) {
+    *PROGRESS.lock().unwrap_or_else(|p| p.into_inner()) = Progress { step, download };
+}
+
+/// `step`: download, check, unpack, test, install, core; empty while nothing runs.
+pub fn progress() -> Result<Value, String> {
+    let now = PROGRESS.lock().unwrap_or_else(|p| p.into_inner());
+    let (have, total) = match &now.download {
+        Some((file, total)) => (std::fs::metadata(file).map_or(0, |m| m.len()), *total),
+        None => (0, 0),
+    };
+    Ok(json!({ "step": now.step, "have": have.min(total), "total": total }))
+}
+
 struct Install {
     /// The folder an update replaces files in.
     root: PathBuf,
@@ -43,6 +68,7 @@ struct Release {
     archive: String,
     checksums: String,
     archive_name: String,
+    archive_size: u64,
 }
 
 /// The archive scripts/package makes for this machine. Linux's own tar can't
@@ -67,11 +93,12 @@ fn parse(release: &Value) -> Result<Option<Release>, String> {
     let version = text("tag_name");
     let archive_name = archive_name(&version);
     let asset = |name: &str| {
-        let assets = release["assets"].as_array().into_iter().flatten();
-        let url = assets.filter(|a| a["name"] == name).find_map(|a| a["browser_download_url"].as_str());
-        url.map(str::to_owned).ok_or_else(|| format!("release {version} has no {name}"))
+        let found = release["assets"].as_array().into_iter().flatten().find(|a| a["name"] == name);
+        let found = found.and_then(|a| Some((a["browser_download_url"].as_str()?.to_owned(), a["size"].as_u64().unwrap_or(0))));
+        found.ok_or_else(|| format!("release {version} has no {name}"))
     };
-    Ok(Some(Release { archive: asset(&archive_name)?, checksums: asset("SHA256SUMS")?, page: text("html_url"), notes: text("body"), version, archive_name }))
+    let (archive, archive_size) = asset(&archive_name)?;
+    Ok(Some(Release { archive, archive_size, checksums: asset("SHA256SUMS")?.0, page: text("html_url"), notes: text("body"), version, archive_name }))
 }
 
 pub fn check() -> Result<Value, String> {
@@ -86,6 +113,19 @@ pub fn check() -> Result<Value, String> {
 }
 
 pub fn apply() -> Result<Value, String> {
+    {
+        let mut now = PROGRESS.lock().unwrap_or_else(|p| p.into_inner());
+        if !now.step.is_empty() {
+            return Err("an update is already being installed".into());
+        }
+        now.step = "download";
+    }
+    let result = apply_steps();
+    step("", None);
+    result
+}
+
+fn apply_steps() -> Result<Value, String> {
     let install = Install::find()?;
     let release = parse(&latest()?)?.ok_or("the new release has no files yet; try again later")?;
     if !crate::update::newer(&release.version, &install.version) {
@@ -97,23 +137,29 @@ pub fn apply() -> Result<Value, String> {
     std::fs::create_dir_all(work.join("new")).map_err(io)?;
 
     let archive = work.join(&release.archive_name);
+    step("download", Some((archive.clone(), release.archive_size)));
     fetch(&release.archive, Some(&archive))?;
+    step("check", None);
     let sums = fetch(&release.checksums, None)?;
     let sum = crate::update::sha256(&std::fs::read(&archive).map_err(io)?);
     if !sums.lines().any(|line| line.split_whitespace().eq([sum.as_str(), release.archive_name.as_str()])) {
         let _ = std::fs::remove_file(&archive);
         return Err("the download is damaged (its checksum is wrong); try again".into());
     }
+    step("unpack", None);
     output(crate::spawn::command(crate::update::system("tar")).arg("-xf").arg(&archive).arg("-C").arg(work.join("new")))?;
     let _ = std::fs::remove_file(&archive);
     // The archive holds one folder, named after the release.
     let unpacked = work.join("new").join(release.archive_name.trim_end_matches(".tar.gz").trim_end_matches(".zip"));
+    step("test", None);
     let inside = exe().strip_prefix(&install.root).map_err(|e| e.to_string())?.to_path_buf();
     output(crate::spawn::command(unpacked.join(&inside)).arg("--version")).map_err(|e| format!("the new version does not run here: {e}"))?;
 
+    step("install", None);
     let old = work.join(format!("old-{}", std::process::id()));
     replace(&unpacked, &install.root, &old).map_err(|e| format!("cannot replace Herdr's files (nothing changed): {e}"))?;
     let _ = std::fs::remove_dir_all(work.join("new"));
+    step("core", None);
     let core = restart_core(&exe());
     clean();
     Ok(json!({ "version": release.version, "core": core.err() }))

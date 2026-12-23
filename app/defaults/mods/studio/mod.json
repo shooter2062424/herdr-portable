@@ -4,7 +4,7 @@
   "palette": [
     { "title": "Orchestrate Agents…", "command": "studio.orchestrate", "group": "Studio", "words": "lead workers split task delegate" },
     { "title": "Mods from GitHub…", "command": "studio.mods", "group": "Studio", "words": "plugins install share gallery market" },
-    { "title": "Agent Control and Tools…", "command": "studio.setup", "group": "Studio", "words": "skill reinstall requirements node ripgrep browser" },
+    { "title": "Integrations…", "command": "studio.integrations", "group": "Studio", "words": "agents harness skill resume install reinstall requirements node ripgrep browser" },
     { "title": "Check for Portable Update", "command": "studio.update", "group": "Studio", "words": "upgrade release version" }
   ]
 }
