@@ -6,7 +6,7 @@ use super::*;
 pub(super) fn wait_timeout(core: &Core, given: Option<f64>) -> Result<Duration, RpcError> {
     let secs = match given {
         Some(s) => s,
-        None => crate::config::load(&core.paths.config)?.wait_timeout.unwrap_or(180.0),
+        None => crate::config::delivery(&core.paths.config).wait_timeout.unwrap_or(180.0),
     };
     Ok(seconds(Some(secs))?.unwrap_or_default())
 }
@@ -15,7 +15,7 @@ pub(super) async fn terminal_wait(core: Ctx<'_>, p: WaitParams) -> Result<WaitRe
     let timeout = wait_timeout(core, p.timeout)?;
     if let Some(mode) = p.children {
         let result = wait_children_everywhere(core, &p, &word(&mode), timeout).await;
-        core.flush_saved().await?;
+        core.flush_observed().await?;
         return result;
     }
     let terminal = p.terminal.as_deref().ok_or_else(|| RpcError::invalid_params("give a terminal, or children"))?;
@@ -35,7 +35,7 @@ pub(super) async fn terminal_wait(core: Ctx<'_>, p: WaitParams) -> Result<WaitRe
             st.last_send.remove(&k);
         }
     }
-    core.flush_saved().await?;
+    core.flush_observed().await?;
     Ok(r)
 }
 
