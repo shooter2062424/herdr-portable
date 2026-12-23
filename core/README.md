@@ -40,14 +40,7 @@ A waiting run checks in after 180 seconds by default, leaving the program runnin
 It prints the terminal's address so you can read it or wait again.
 
 For a terminal you want to keep even if its program is lost, use `hc run --keep`.
-Recovery starts a fresh shell, never reruns the task by itself.
-To bring a program back, label its terminal with the command that does it.
-Core types it once into the recovered shell, and removes the label:
-
-```sh
-hc label t3 'hc.resume=claude --resume 53231f3f-316b-4360-8fc2-0ebbf37c138b'
-```
-
+Recovery starts a fresh shell, never reruns the task.
 A normal exit or an explicit kill still ends it.
 
 ## Default shell

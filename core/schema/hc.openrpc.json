@@ -2129,7 +2129,7 @@
       }
     },
     {
-      "description": "Set or remove labels (free-form `key=value`; core reads only `hc.resume`, the command it types into the replacement shell of a kept terminal).",
+      "description": "Set or remove labels (free-form `key=value`, never interpreted).",
       "errors": [
         {
           "code": -32000,

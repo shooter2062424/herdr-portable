@@ -227,9 +227,7 @@ paths start at your current folder. Prefer explicit paths for remote work.
   connections. Host displays (including SSH forwarding) stay as they are.
   A missing `XAUTHORITY` file does not remove a display.
 - `hc keep <t>` (or `run --keep`) replaces a lost program with a shell,
-  never reruns a task by itself. With `hc label <t> 'hc.resume=<command>'`,
-  the new shell gets that command typed in once (e.g. `claude --resume <id>`);
-  typing it removes the label. `hc keep <t> --off` disables recovery. Signal death
+  never reruns a task. `hc keep <t> --off` disables recovery. Signal death
   without an exit code is loss too. After a grace delay, recovery runs on
   every OS, including after a host shutdown. On macOS, shutdown warnings
   preserve kept programs even if they catch a signal and exit with a code;

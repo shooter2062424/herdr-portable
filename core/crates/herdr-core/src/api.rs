@@ -87,7 +87,7 @@ methods! { Ctx<'_>;
     "terminal.keep" => terminal_keep, KeepParams => Public,
         "Set whether a live terminal restarts as a shell after loss, including death by signal without an exit code. Exit with a code and explicit kill close it. Recovery runs on every OS after a grace delay, except while the core stops/restarts or Windows reports session shutdown. Streams end on loss; reattach after restarted.", errors ["not_found", "invalid_params"];
     "terminal.label" => terminal_label, LabelParams => Public,
-        "Set or remove labels (free-form `key=value`; core reads only `hc.resume`, the command it types into the replacement shell of a kept terminal).",
+        "Set or remove labels (free-form `key=value`, never interpreted).",
         errors ["not_found", "machine_unknown", "invalid_params"];
     "terminal.read" => terminal_read, ReadParams => ReadResult,
         "The screen plus `lines` of history as text, live or finished.",

@@ -44,11 +44,6 @@ impl Gate {
         self.held_human
     }
 
-    /// Whether a person pressed keys after `at`.
-    pub fn person_since(&self, at: Instant) -> bool {
-        self.last_human.is_some_and(|t| t > at)
-    }
-
     /// Starts or ends an agent's input; ending returns the viewer bytes held meanwhile.
     pub fn set_busy(&mut self, busy: bool) -> Vec<u8> {
         self.busy = busy;
