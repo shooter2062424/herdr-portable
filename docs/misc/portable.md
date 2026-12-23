@@ -11,7 +11,7 @@
 | macOS（Apple Silicon） | `Herdr.app` |
 | Linux x86_64／aarch64 | `./herdr-app`（需要桌面環境、Vulkan 驅動、glibc 2.35 以上） |
 
-不需要另外安裝或啟動 herdr-core。
+不需要另外安裝或啟動 herdr-core。內建工具與快捷鍵見 [studio.md](https://github.com/shooter2062424/herdr-portable/blob/main/docs/misc/studio.md)。
 
 ## 首次開啟的系統警告
 
@@ -30,7 +30,7 @@
 2. app 所在的資料夾
 3. `PATH`、常見安裝位置
 
-如果已經有 herdr-core 在執行，app 會直接連上它，不會再開第二個。**那一份若不是這個版本，重開機恢復功能要等它停止、改由 portable 版啟動後才有效**（重開機後自然如此）。
+如果已經有 herdr-core 在執行，app 會直接連上它，不會再開第二個。**那一份若比 0.1.23 舊，重開機恢復功能要等它停止、改由 portable 版啟動後才有效**（重開機後自然如此）。
 
 `hc` 指令也在同一個資料夾。要在任何終端使用它，請把該資料夾加入 `PATH`。
 
@@ -43,17 +43,19 @@
 | app 設定 | `%USERPROFILE%\.config\herdr-app` | `~/.config/herdr-app` |
 | core 狀態 | `%LOCALAPPDATA%\herdr-core` | `~/.local/state/herdr-core` |
 | resume hook | Claude Code 的 `settings.json` | 同左 |
+| agent skill | `~/.claude/skills`、`~/.agents/skills` 內的 `herdr-portable` | 同左 |
 
 ## 更新
 
-portable 版不會自動更新，也不送出使用統計。更新步驟：
+視窗左下角第一個按鈕會追蹤新版本。變成 `Update` 時按下即可，完成後按 `Restart`。終端持續執行。
 
-1. 關閉 Herdr，執行 `hc server stop`。這會結束執行中的程式；窗格會保留，下次開啟時恢復。
-2. 用新版覆蓋整個資料夾。
+也可以手動更新：關閉 Herdr，執行 `hc server stop`（會結束執行中的程式），再用新版覆蓋資料夾。
+
+portable 版不送出使用統計。
 
 ## 移除
 
-1. 在 `settings.json` 設定 `"resume_agents": false`，再開啟一次 Herdr。這會移除 Claude Code 的 hook。
+1. 在 `settings.json` 設定 `"resume_agents": false` 與 `"agent_control": false`，再開啟一次 Herdr。這會移除 Claude Code 的 hook 與 agent 的 skill。
 2. 關閉 Herdr，執行 `hc server stop`。
 3. 刪除資料夾。
 
