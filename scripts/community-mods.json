@@ -1,0 +1,54 @@
+{
+  "stefanoginella/herdr-powertools": {
+    "commit": "a84ac5f3e1c5a487843bafba32c943fd94149168",
+    "license": "Apache-2.0",
+    "notices": [
+      "LICENSE",
+      "NOTICE"
+    ],
+    "mods": [
+      "packages/back-and-forward/mods/back-and-forward",
+      "packages/file-editor/mods/editor-links",
+      "packages/file-editor/mods/file-editor",
+      "packages/file-explorer/mods/file-explorer",
+      "packages/git-diff/mods/git-diff",
+      "packages/git-panel/mods/git-panel",
+      "packages/go-to-file/mods/go-to-file",
+      "packages/go-to/mods/go-to",
+      "packages/hide-names/mods/hide-names",
+      "packages/hide-names/mods/pane-names",
+      "packages/hide-names/mods/side-names",
+      "packages/hide-names/mods/tabs-names",
+      "packages/hide-names/mods/toast-names",
+      "packages/issues/mods/issues",
+      "packages/mark-agents-unread/mods/mark-agents-unread",
+      "packages/pane-menu/mods/pane-menu",
+      "packages/powertools-settings/mods/powertools-settings",
+      "packages/project-search/mods/project-search",
+      "packages/quick-actions/mods/quick-actions",
+      "packages/spaces-sidebar/mods/spaces-sidebar"
+    ]
+  },
+  "MarcozVD/herdr-agent-flow": {
+    "commit": "1201a7c5aeec5eb5e8a2190355da694c7de8f0d3",
+    "license": "MIT",
+    "notices": [
+      "LICENSE"
+    ],
+    "mods": [
+      "mods/agent-flow"
+    ]
+  },
+  "Stormxftw/herdr-webtab": {
+    "commit": "f1edbaa15cafbff6c81cef1b5493e296f65f65e5",
+    "license": "Apache-2.0",
+    "notices": [
+      "LICENSE",
+      "NOTICE"
+    ],
+    "mods": [
+      "mods/webtab",
+      "mods/webtab-new"
+    ]
+  }
+}

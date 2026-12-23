@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Copies the community mods named in community-mods.json into app/defaults/mods.
+
+    scripts/vendor-mods            fetch the pinned commits and copy their mods
+    scripts/vendor-mods --check    fail if a copy differs from its pinned commit
+
+Mods are trusted code. To take a newer version: read its changes, set the new
+commit in community-mods.json, run this, then build and look at the result.
+"""
+
+import json
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+MODS = ROOT / "app/defaults/mods"
+NOTICES = ROOT / "licenses/community"
+SKIP = ("*.test.mjs",)
+
+
+def files(folder):
+    return {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+def main():
+    check = "--check" in sys.argv
+    different = []
+
+    def place(source, target):
+        with tempfile.TemporaryDirectory() as clean:
+            want = pathlib.Path(clean, "copy")
+            if source.is_dir():
+                shutil.copytree(source, want, ignore=shutil.ignore_patterns(*SKIP))
+            else:
+                want.mkdir()
+                shutil.copy(source, want / target.name)
+                target = target.parent
+            if check:
+                have = files(target) if target.is_dir() else {}
+                wanted = files(want)
+                if any(have.get(p) != b for p, b in wanted.items()) or (source.is_dir() and have.keys() != wanted.keys()):
+                    different.append(str(target.relative_to(ROOT)))
+                return
+            if source.is_dir() and target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(want, target, dirs_exist_ok=True)
+
+    for repo, pin in json.loads((ROOT / "scripts/community-mods.json").read_text()).items():
+        with tempfile.TemporaryDirectory() as clone:
+            git = lambda *args: subprocess.run(["git", "-C", clone, *args], check=True)
+            git("init", "-q")
+            git("fetch", "-q", "--depth", "1", f"https://github.com/{repo}", pin["commit"])
+            git("checkout", "-q", "FETCH_HEAD")
+            for mod in pin["mods"]:
+                place(pathlib.Path(clone, mod), MODS / pathlib.Path(mod).name)
+            for notice in pin["notices"]:
+                place(pathlib.Path(clone, notice), NOTICES / repo.split("/")[1] / notice)
+    if different:
+        sys.exit("differs from its pinned commit: " + ", ".join(sorted(set(different))))
+    print("community mods match their pinned commits" if check else "community mods copied")
+
+
+main()
