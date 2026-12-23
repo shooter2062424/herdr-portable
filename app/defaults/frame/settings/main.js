@@ -3,6 +3,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
 import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, unavailableLayoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window } from "herdr";
+import { Integrations } from "./integrations.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 
@@ -10,6 +11,7 @@ const SECTIONS = [
   { id: "look", title: "Look", icon: "palette" },
   ...(window()?.platform === "macos" ? [{ id: "keyboard", title: "Keyboard", icon: "keyboard" }] : []),
   { id: "machines", title: "Machines", icon: "server" },
+  { id: "integrations", title: "Integrations", icon: "plug" },
   { id: "alerts", title: "Alerts", icon: "bell" },
   { id: "updates", title: "Updates", icon: "refresh" },
   { id: "privacy", title: "Privacy", icon: "shield" },
@@ -1046,7 +1048,19 @@ export default class Settings extends View {
       notify: "Checks hourly. You choose when to download and restart.",
       off: "Checks only when you choose Check now.",
     };
+    // The portable release replaces the whole folder; the bar at the bottom left does the work.
+    const p = shared("portable.update");
+    const press = (label) => primary("st-portable-update", label, () => run("studio.update"));
+    const whole = p && {
+      checking: ["Checking…", null],
+      available: [p.error ? `The update wasn't installed. ${p.error}` : `${p.latest} is available. Your terminals keep running.`, press(p.error ? "Try again" : "Update")],
+      installing: [`Installing ${p.latest}…`, press("Show progress")],
+      installed: [`${p.latest} is installed. Restart Herdr to use it.`, press("Restart…")],
+      failed: [`Couldn't check: ${p.error}`, this.button(t, "st-portable-check", "Try again", () => run("studio.update"))],
+      current: ["Up to date.", this.button(t, "st-portable-check", "Check now", () => run("studio.update"))],
+    }[p.state];
     return v_flex().w_full().gap(26)
+      .when(Boolean(whole), (el) => el.child(this.group(t, "Herdr Portable", [this.row(t, `Herdr Portable ${p.current ?? ""}`, whole[0], whole[1] ?? div())])))
       .when(checks, (el) => el.child(this.group(t, "Update mode", [
         this.row(t, "App updates", descriptions[u.mode], this.segmented(t, "st-updates", [
           ["auto", "Automatic"], ["notify", "Notify only"], ["off", "Off"],
@@ -1239,6 +1253,8 @@ export default class Settings extends View {
                         ? this.keyboard(t)
                       : this.section === "machines"
                         ? this.machines(t)
+                      : this.section === "integrations"
+                        ? (this.integrations ??= new Integrations(this, cx)).render(t)
                       : this.section === "alerts"
                         ? this.alerts(t)
                         : this.section === "privacy"

@@ -37,7 +37,7 @@ Windows／Linux 的預設。macOS 見 `keys.macos.json`，或在視窗內按 `Cm
 
 ## 需要的程式
 
-左下角扳手圖示「Agent control and tools」會列出缺少的程式與安裝指令。
+左下角扳手圖示開啟 **Settings → Integrations**，最下方列出缺少的程式與安裝指令。
 
 | 程式 | 用途 |
 | --- | --- |
@@ -56,14 +56,26 @@ Windows／Linux 的預設。macOS 見 `keys.macos.json`，或在視窗內按 `Cm
 
 任一步失敗都會還原舊檔。資料夾必須可寫入。
 
-## Agent control
+更新時會開啟進度視窗，顯示下載量與每個步驟。關閉視窗不會中斷更新，按左下角的「Installing…」可再次開啟。
 
-Herdr 每次啟動時，會為這台電腦上的 agent 安裝或更新 `herdr-portable` skill：
+## Integrations
 
-- Claude Code：`~/.claude/skills/herdr-portable`
-- Codex、OpenCode、Pi 等：`~/.agents/skills/herdr-portable`
+**Settings → Integrations**（或左下角扳手圖示）列出支援的 14 種 agent、安裝狀態與安裝按鈕。每個 agent 有兩部分：
 
-重新安裝或移除：左下角扳手圖示。永久關閉：在 `~/.config/herdr-app/settings.json` 設定 `"agent_control": false`。
+- **Control Herdr**：`herdr-portable` skill，教 agent 操作視窗、啟動其他 agent、共用瀏覽器分頁。Claude Code 裝在 `~/.claude/skills`，其他裝在共用的 `~/.agents/skills`。
+- **Resume after a reboot**：見 [agent-resume.md](agent-resume.md#各-agent-的支援)。
+
+| 狀態 | 意思 |
+| --- | --- |
+| Installed | 都裝好了 |
+| Partly installed | 只裝了一部分，通常是還沒裝 resume 的 hook |
+| Needs a reinstall | 指向另一份 Herdr，或內容過舊 |
+| Can't read its settings | agent 的設定檔有錯，Herdr 不會改它 |
+| Not found | 這台電腦沒有這個 agent |
+
+Herdr 每次啟動時會更新 skill 與已安裝的 hook，所以搬移資料夾後不必重裝。上方兩個開關會對所有 agent 安裝或移除。
+
+指令：`herdr-app portable agents status`、`herdr-app portable agents install <agent>`。
 
 ## 安全
 

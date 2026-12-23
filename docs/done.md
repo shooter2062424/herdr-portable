@@ -13,8 +13,9 @@
 | 網頁互動 | feature | Web tab，人與 agent 共用 Chromium |
 | 檔案編輯器與語法高亮 | feature | herdr-powertools |
 | 進階 Git 整合 | feature | Git 圖、diff、commit、PR 與 CI 狀態、Issues |
-| Agent control 自動安裝與重新安裝 | feature | `herdr-portable` skill。見 [studio.md](misc/studio.md#agent-control) |
-| 視窗內更新器 | feature | 左下角按鈕，追蹤本 repo 的 GitHub release。見 [studio.md](misc/studio.md#更新) |
+| Integrations 頁：安裝、重新安裝、狀態、開關 | feature | Settings → Integrations，14 種 agent。見 [studio.md](misc/studio.md#integrations) |
+| Codex、Copilot、Gemini、Pi 等 agent 的 resume | feature | 見 [agent-resume.md](misc/agent-resume.md#各-agent-的支援) |
+| 視窗內更新器與進度條 | feature | 左下角按鈕，追蹤本 repo 的 GitHub release。見 [studio.md](misc/studio.md#更新) |
 | Agent 與 mod 開發指南 | docs | [development.md](misc/development.md) |
 | Portable 打包 | release | `scripts/package`：Windows x64、macOS arm64、Linux x64／arm64，一起發佈 |
 | 成品端對端測試 | test | `scripts/smoke.py`，CI 對每個平台的成品執行 |

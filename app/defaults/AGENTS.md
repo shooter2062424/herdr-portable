@@ -888,7 +888,7 @@ The main ones:
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`
-  (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, and `keyboard` on macOS; Machines lists, updates, renames and removes ssh machines; settings edit the same files you do).
+  (sections: `look`, `machines`, `integrations`, `alerts`, `updates`, `privacy`, and `keyboard` on macOS; Machines lists, updates, renames and removes ssh machines; settings edit the same files you do).
   `app.check_updates` (check on demand, including when automatic checks are off), `app.download_update` (stage a release reported by `updates().app.available`), `app.update_core` (a newer herdr-core of this generation, terminals kept;
   never one a package manager owns), `app.welcome`, `app.whats_new`, `app.feedback {message?, from?}` (from `"person"` or `"agent"`; opens a review window, where the person can paste up to 3 screenshots; never sends until the person clicks Send), `app.reset`,
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`,
@@ -1071,14 +1071,15 @@ What's about the user, never a look:
   turns it off for one run. A build from source never sends.
 - `agent_control`: `false` removes the `herdr-portable` skill that Herdr keeps
   in the agents' skill folders (`~/.claude/skills`, `~/.agents/skills`; default
-  `true`), from the next start. The skill teaches them to drive this window,
+  `true`), from the next start or at once from Settings, Integrations. The skill teaches them to drive this window,
   start other agents and share the browser tab.
-- `resume_agents`: `false` stops Herdr bringing Claude Code sessions back
-  after a reboot (default `true`), from the next start. While on, each start
-  keeps a `herdr-app agent-hook` entry for SessionStart in Claude Code's own
-  `settings.json`; it tells herdr-core `claude --resume <id>` (OSC 7577) for
-  the terminal, and core runs that when it recovers the terminal.
-  `false` removes the entry. Remote machines and WSL are not covered.
+- `resume_agents`: `false` removes the hooks that bring agents back after a
+  reboot (default `true`), from the next start or at once from Settings,
+  Integrations. Codex, Copilot, Pi, Qoder and oh-my-pi tell herdr-core
+  themselves how to resume them (OSC 7577). For Claude Code each start keeps a
+  `herdr-app agent-hook` entry for SessionStart in its own `settings.json`;
+  Cursor, Gemini, Antigravity and Grok get theirs from Install in Settings.
+  Remote machines and WSL are not covered.
 
 ## Programs: `programs.json`
 

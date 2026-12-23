@@ -3,13 +3,13 @@
 
     scripts/smoke.py <unpacked folder> [--window]
 
-Checks that Claude Code's hook reports its session, that after the core and its
+Checks that the hooks of Claude Code and Gemini report their session, that after the core and its
 terminals are lost (what a reboot does) an open session comes back and one the
 person quit does not, that agents get the skill to control Herdr, and that the
 updater replaces a running copy. --window also opens the app (needs a display),
 checks that it starts the core packed beside it, and loads every bundled mod.
-Claude is a stand-in that reports a session like the real one, and prints its
-arguments when it is resumed.
+Both are stand-ins that run the hook like the real one, and print their
+arguments when they are resumed.
 """
 
 import hashlib
@@ -42,6 +42,21 @@ else:
 time.sleep(600)
 """
 
+# Runs what its settings say at the start of a session, through a shell, as Gemini CLI does.
+GEMINI = """
+import json, os, pathlib, subprocess, sys, time
+if "--resume" in sys.argv:
+    print("RESUMED", *sys.argv[1:], flush=True)
+else:
+    settings = json.loads(pathlib.Path(%(settings)r).read_text(encoding="utf-8"))
+    command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    shell = ["powershell.exe", "-NoProfile", "-Command"] if os.name == "nt" else ["bash", "-c"]
+    event = {"hook_event_name": "SessionStart", "source": "startup", "session_id": %(session)r, "cwd": os.getcwd()}
+    subprocess.run([*shell, command], input=json.dumps(event), stdout=subprocess.PIPE, text=True, check=True)
+    print("GEMINI IS OPEN", flush=True)
+time.sleep(600)
+"""
+
 
 def until(what, check, seconds=60):
     """Polls `check` until it returns something true."""
@@ -64,14 +79,15 @@ class Portable:
         self.core = self.bin / f"herdr-core{EXE}"
         self.root = root
         fake = root / "bin"
-        for made in (fake, root / ".claude", root / "run", root / "app"):
+        for made in (fake, root / ".claude", root / ".gemini", root / "run", root / "app"):
             made.mkdir(mode=0o700)
-        (fake / "claude.py").write_text(CLAUDE % {"session": SESSION, "app": str(self.app)}, encoding="utf-8")
-        if WINDOWS:
-            (fake / "claude.cmd").write_text(f'@"{sys.executable}" "%~dp0claude.py" %*\r\n')
-        else:
-            (fake / "claude").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$(dirname "$0")/claude.py" "$@"\n')
-            (fake / "claude").chmod(0o755)
+        for name, code in (("claude", CLAUDE), ("gemini", GEMINI)):
+            (fake / f"{name}.py").write_text(code % {"session": SESSION, "app": str(self.app), "settings": str(root / ".gemini/settings.json")}, encoding="utf-8")
+            if WINDOWS:
+                (fake / f"{name}.cmd").write_text(f'@"{sys.executable}" "%~dp0{name}.py" %*\r\n')
+            else:
+                (fake / name).write_text(f'#!/bin/sh\nexec "{sys.executable}" "$(dirname "$0")/{name}.py" "$@"\n')
+                (fake / name).chmod(0o755)
         # No welcome over the window.
         (root / "app/shared.json").write_text('{"frame.welcomed": "smoke"}')
         self.path = os.pathsep.join([str(fake), os.environ["PATH"]])
@@ -84,6 +100,7 @@ class Portable:
             "XDG_RUNTIME_DIR": str(root / "run"),
             "HERDR_APP_HOME": str(root / "app"),
             "CLAUDE_CONFIG_DIR": str(root / ".claude"),
+            "GEMINI_CLI_HOME": str(root),
             "HERDR_APP_NO_SOUND": "1",
         }
         if not WINDOWS:
@@ -138,16 +155,21 @@ def resume(p):
     if elevated():
         print("SKIPPED: resume. herdr-core does not resume programs when it runs elevated; run this as a normal user")
         return
+    agents = json.loads(p.run(p.app, "portable", "agents", "install", "gemini"))["harnesses"]
+    if next(a for a in agents if a["id"] == "gemini")["resume"]["state"] != "installed":
+        sys.exit(f"FAILED: the Gemini integration was not installed: {agents}")
+    print("ok: the Gemini integration is installed")
     terminals = []
-    for how in ("claude", "claude quit"):
+    for how in ("claude", "claude quit", "gemini"):
         t = p.call("terminal.run", {"argv": [], "keep": True, "env": {"PATH": p.path}})["address"]
         terminals.append(t)
         time.sleep(3 if WINDOWS else 1)
         p.hc("send", t, how)
-        until(f"`{how}` started in {t}", lambda: "CLAUDE IS OPEN" in p.text(t))
+        until(f"`{how}` started in {t}", lambda: f"{how.split()[0].upper()} IS OPEN" in p.text(t))
     time.sleep(6)  # core forgets a program two seconds after it ends
     p.reboot()
-    until("the open session is resumed", lambda: f"RESUMED --resume {SESSION}" in p.text(terminals[0]).replace("\n", " "))
+    for what, t in (("Claude", terminals[0]), ("Gemini", terminals[2])):
+        until(f"the open {what} session is resumed", lambda: f"RESUMED --resume {SESSION}" in p.text(t).replace("\n", " "))
     if "RESUMED" in p.text(terminals[1]):
         sys.exit("FAILED: a session the person quit came back")
     print("ok: the quit session stays closed")

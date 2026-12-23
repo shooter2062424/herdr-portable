@@ -144,9 +144,9 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("portable") {
         std::process::exit(portable::client(&args[2..]));
     }
-    // Run by Claude Code, not by people: not in --help.
+    // Run by coding agents, not by people: not in --help.
     if args.get(1).map(String::as_str) == Some(agent_resume::COMMAND) {
-        return agent_resume::hook();
+        return agent_resume::hook(args.get(2).map(String::as_str));
     }
     // Anything else from a shell answers in the shell; only a bare launch opens the window.
     match args.get(1).map(String::as_str) {
@@ -214,8 +214,7 @@ fn main() {
     // Read again: on a first start the folder above did not exist yet. A
     // settings.json that can't be read says nothing about it: change nothing.
     if let Ok(person) = settings::load_person() {
-        agent_resume::sync(person.resume_agents);
-        portable::start(person.agent_control);
+        portable::start(person);
     }
 
     gpui_platform::application()

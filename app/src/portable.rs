@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-mod agent_control;
+mod integrations;
 mod packages;
 mod self_update;
 
@@ -23,8 +23,9 @@ herdr-app portable: commands of the portable release. Answers are JSON.
   mods install <owner/repo> <folder>   install what `review` fetched (folder: \"\" for the root)
   mods remove <id>                 remove an installed package
   mods share <mod>                 make a folder ready to publish from one of your mods
-  agents status                    which agents know how to control Herdr
-  agents install | remove          (re)install or remove that skill
+  agents status                    what each coding agent has from Herdr
+  agents install <agent>           (re)install it for one agent, by its id in `status`
+  agents sync                      follow settings.json now (agent_control, resume_agents)
 ";
 
 pub fn run(args: &[String]) -> Result<Value, String> {
@@ -32,15 +33,19 @@ pub fn run(args: &[String]) -> Result<Value, String> {
     match words.as_slice() {
         ["update", "check"] => self_update::check(),
         ["update", "apply"] => self_update::apply(),
+        ["update", "progress"] => self_update::progress(),
         ["mods", "list"] => packages::list(),
         ["mods", "search", words @ ..] => packages::search(&words.join(" ")),
         ["mods", "review", source] => packages::review(source),
         ["mods", "install", source, folder] => packages::install(source, folder),
         ["mods", "remove", id] => packages::remove(id),
         ["mods", "share", name] => packages::share(name),
-        ["agents", "status"] => agent_control::status(),
-        ["agents", "install"] => agent_control::install(),
-        ["agents", "remove"] => agent_control::remove(),
+        ["agents", "status"] => integrations::status(),
+        ["agents", "install", id] => integrations::install(id),
+        ["agents", "sync"] => {
+            integrations::sync(&crate::settings::load_person()?);
+            integrations::status()
+        }
         _ => Err(format!("unknown command\n\n{USAGE}")),
     }
 }
@@ -60,14 +65,11 @@ pub fn client(args: &[String]) -> i32 {
 }
 
 /// At every start of the window, off the UI thread.
-pub fn start(teach_agents: bool) {
+pub fn start(person: crate::settings::Person) {
     exe();
     std::thread::spawn(move || {
         self_update::clean();
-        let result = if teach_agents { agent_control::install() } else { agent_control::remove() };
-        if let Err(e) = result {
-            tracing::warn!("cannot set up the Herdr skill for agents: {e}");
-        }
+        integrations::sync(&person);
     });
 }
 

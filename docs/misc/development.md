@@ -15,7 +15,7 @@
 | 路徑 | 內容 |
 | --- | --- |
 | `core/` | 純上游，**不要修改**。需要的行為請做在 `app/` |
-| `app/src/portable.rs`、`app/src/portable/` | 本 repo 的 Rust 功能：更新、mod 安裝、agent skill |
+| `app/src/portable.rs`、`app/src/portable/` | 本 repo 的 Rust 功能：更新、mod 安裝、Integrations（`integrations.rs`） |
 | `app/src/agent_resume.rs` | 重開機後恢復 Claude Code |
 | `app/defaults/mods/studio/` | 本 repo 的面板 |
 | `app/defaults/layouts/studio.json` | 預設版面 |

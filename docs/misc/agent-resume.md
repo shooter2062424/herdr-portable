@@ -12,6 +12,35 @@
 
 程式位置：`app/src/agent_resume.rs`。core 沒有修改。
 
+## 各 agent 的支援
+
+在 **Settings → Integrations** 可看到每個 agent 的狀態。
+
+| Agent | 方式 | 驗證 |
+| --- | --- | --- |
+| Claude Code | Herdr 的 hook，自動安裝 | 替身程式，三個平台 |
+| Gemini | Herdr 的 hook，在 Integrations 按 Install | 真的 Gemini CLI 0.74.1（Linux）；替身程式，三個平台 |
+| Codex 0.176 以上 | Codex 自己回報；Windows 版不回報 | 真的 Codex 0.180.0（Linux） |
+| Copilot | 自己回報 | 真的 Copilot CLI 1.0.129（Linux） |
+| Pi 1.7 以上 | 自己回報 | 真的 Pi 1.11.0（Linux） |
+| Qoder、oh-my-pi | 自己回報 | 只確認會回報（Qoder）或讀過原始碼（oh-my-pi） |
+| Cursor、Antigravity、Grok | Herdr 的 hook，在 Integrations 按 Install | 依官方文件撰寫，未以真的程式驗證 |
+| OpenCode、Amp、Goose、Kimi | 不支援 | |
+
+hook 寫入的檔案：
+
+| Agent | 檔案 |
+| --- | --- |
+| Claude Code | `~/.claude/settings.json` |
+| Gemini | `~/.gemini/settings.json` |
+| Cursor | `~/.cursor/hooks.json` |
+| Antigravity | `~/.gemini/config/hooks.json` |
+| Grok | `~/.grok/hooks/herdr-portable.json` |
+
+只加入一筆項目，其他設定不變。檔案無法解析時不會改動，並在 Integrations 顯示原因。
+
+Claude Code 以外的 hook 沒有提供程序編號，所以 `agent-hook` 往上找第一個不是 shell 的父程序，再以它的名義回報。
+
 ## 與原文的差異
 
 | 原文（tmux、Linux） | 這裡 | 原因 |
@@ -24,7 +53,7 @@
 
 ## 關閉
 
-在 `~/.config/herdr-app/settings.json` 設定 `"resume_agents": false`，重新開啟 Herdr。
+在 **Settings → Integrations** 關閉「Resume after a reboot」，所有 hook 立即移除。等同在 `settings.json` 設定 `"resume_agents": false`。自己會回報的 agent 不受影響。
 
 ## 限制
 
@@ -34,4 +63,4 @@
 - Windows 的恢復需要 PowerShell。
 - 恢復時不帶原本的命令列參數，例如 `--dangerously-skip-permissions` 或 `--model`。
 - 還沒有任何對話的 session 沒有內容可恢復，`claude` 會顯示找不到該 session。
-- 遠端機器與 WSL 裡的 Claude 不會恢復，因為 hook 只裝在執行 app 的系統。
+- 遠端機器與 WSL 裡需要 hook 的 agent 不會恢復，因為 hook 只裝在執行 app 的系統。

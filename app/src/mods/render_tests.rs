@@ -241,7 +241,16 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
     module = module.async_function("knownAgents", |_| Ok(async { Ok(HostValue::Array(vec![])) }));
     module = module.async_function("pickFolder", |_| Ok(async { Ok(HostValue::Null) }));
     module = module.async_function("pickFiles", |_| Ok(async { Ok(HostValue::Null) }));
-    module = module.async_function("portable", |_| Ok(std::future::pending::<herdr_shell::HostResult>()));
+    module = module.async_function("portable", |a| {
+        let agents = json!({"harnesses":[
+            {"id":"claude","used":true,"skill":{"state":"installed","file":"/s"},"resume":{"by":"hook","state":"installed","file":"/h","error":null}},
+            {"id":"codex","used":true,"skill":{"state":"outdated","file":"/s"},"resume":{"by":"agent","since":"0.176"}},
+            {"id":"gemini","used":true,"skill":{"state":"missing","file":"/s"},"resume":{"by":"hook","state":"unreadable","file":"/h","error":"/h: expected value"}},
+            {"id":"amp","used":false,"skill":{"state":"off","file":"/s"},"resume":{"by":null}},
+        ]});
+        let known = a.get(0).map(from_host) == Some(json!(["agents", "status"]));
+        Ok(async move { if known { Ok(to_host(&agents)) } else { std::future::pending().await } })
+    });
     module = module.async_function("nextCommand", |_| Ok(std::future::pending::<herdr_shell::HostResult>()));
     module = module.cancellable_async_function("watchFolder", HostValue::Array(vec![]), |_| Ok(std::future::pending::<herdr_shell::HostResult>()));
     for name in ["exec", "hc", "readTextFile", "writeTextFile", "sendFeedback"] {
@@ -267,6 +276,7 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "exec" if first == "sh" && a.get(1).map(from_host).and_then(|v| v.get(2).cloned()) == Some(json!("files")) => {
                     Some(json!({"code":0,"stdout":"d\u{0}src\u{0}f\u{0}README.md\u{0}","stderr":""}))
                 }
+                "exec" if a.get(1).map(from_host) == Some(json!(["--version"])) => Some(json!({"code":0,"stdout":"tool 21.2.3","stderr":""})),
                 "exec" if first == "wsl.exe" && a.get(1).map(from_host) == Some(json!(["--list", "--quiet"])) => {
                     Some(json!({"code":0,"stdout":"Ubuntu\nDebian\ndocker-desktop\n","stderr":""}))
                 }
@@ -581,6 +591,8 @@ fn describe_with_values(
     if entry == "frame/settings" {
         values.insert("unavailableLayoutOptions".into(), json!({}));
     }
+    // This page is empty until what it asks for has its answer; the other tests set their own state.
+    let answered = values["props"]["section"] == "integrations";
     let calls = Rc::new(RefCell::new(Calls::default()));
     static NEXT_STORE: AtomicU64 = AtomicU64::new(0);
     let policy = Policy::new()
@@ -590,11 +602,18 @@ fn describe_with_values(
     let runtime = ShellRuntime::new_isolated()?;
     let root = setup.map(|s| staged.wrapper(entry, s)).unwrap_or_else(|| staged.0.join(entry));
     let window = cx.add_window(|_, _| Empty);
-    let result = window.update(cx, |_, window, cx| {
+    let (mut session, first) = window.update(cx, |_, window, cx| {
         let mut session = DescriptionSession::load(runtime, root, policy, window, cx)?;
         let first = session.describe(window, cx)?;
+        anyhow::Ok((session, first))
+    })??;
+    if answered {
+        cx.run_until_parked();
+    }
+    let result = window.update(cx, |_, window, cx| {
         let second = session.describe(window, cx)?;
         assert!(!first.is_empty() && !second.is_empty(), "empty description: {entry}");
+        drop(session);
         Ok(second)
     })?;
     window.update(cx, |_, window, _| window.remove_window())?;
@@ -1400,11 +1419,18 @@ fn settings_sections_and_updates(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let start = Instant::now();
     let staged = Staged::new();
-    for section in ["look", "alerts", "privacy", "updates"] {
+    for section in ["look", "integrations", "alerts", "privacy", "updates"] {
         let mut p = props();
         p["section"] = json!(section);
         describe(cx, &staged, "frame/settings", true, p, updates("current", "current"), None).unwrap();
     }
+    let mut p = props();
+    p["section"] = json!("integrations");
+    let tree = describe(cx, &staged, "frame/settings", true, p, updates("current", "current"), None).unwrap();
+    for shown in ["st-agent-claude", "Needs a reinstall", "/h: expected value", "Not found", "21.2.3, too old"] {
+        assert!(tree.contains(shown), "{shown}: {tree}");
+    }
+    assert!(!tree.contains("st-agent-install-amp"), "nothing to install for an agent that isn't here: {tree}");
     for app in ["source", "current", "ready"] {
         for core in ["current", "ready", "error", "managed", "updating"] {
             let mut p = props();

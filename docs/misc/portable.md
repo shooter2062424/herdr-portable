@@ -55,7 +55,7 @@ portable 版不送出使用統計。
 
 ## 移除
 
-1. 在 `settings.json` 設定 `"resume_agents": false` 與 `"agent_control": false`，再開啟一次 Herdr。這會移除 Claude Code 的 hook 與 agent 的 skill。
+1. 在 **Settings → Integrations** 關閉上方兩個開關。這會移除所有 agent 的 hook 與 skill。
 2. 關閉 Herdr，執行 `hc server stop`。
 3. 刪除資料夾。
 

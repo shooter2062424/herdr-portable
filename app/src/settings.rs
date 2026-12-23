@@ -403,10 +403,10 @@ pub struct Person {
     /// Anonymous usage data (telemetry.rs). On unless set to false.
     #[serde(skip_serializing_if = "is_true")]
     pub telemetry: bool,
-    /// Bring Claude Code sessions back after a reboot (agent_resume.rs). On unless set to false.
+    /// Bring agents back after a reboot where they need our hook for it (agent_resume.rs). On unless set to false.
     #[serde(skip_serializing_if = "is_true")]
     pub resume_agents: bool,
-    /// Keep the skill that teaches agents to control Herdr installed (portable/agent_control.rs). On unless set to false.
+    /// Keep the skill that teaches agents to control Herdr installed (portable/integrations.rs). On unless set to false.
     #[serde(skip_serializing_if = "is_true")]
     pub agent_control: bool,
     /// Allow terminal programs (including remote ones) to copy text locally.
