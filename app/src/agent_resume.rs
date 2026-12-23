@@ -1,56 +1,76 @@
-//! Agents come back after a reboot. Core gives a kept terminal a fresh shell
-//! in its last folder and types its `hc.resume` label into it; this module
-//! keeps that label right for Claude Code.
+//! Claude Code sessions come back after a reboot. Core restarts a lost
+//! terminal's program when that program said how to resume it (OSC 7577).
+//! Claude Code doesn't say, so this module says it for Claude.
 //!
-//! At start the app puts a hook for SessionStart and SessionEnd into Claude
-//! Code's own settings.json. The hook runs `herdr-app agent-hook`, which labels
-//! the terminal it runs in with `claude --resume <session>`, and takes the
-//! label off when the person quits Claude. A shutdown is not a quit, so the
-//! label is still there when the machine is back.
+//! At start the app puts a SessionStart hook into Claude Code's own
+//! settings.json. The hook runs `herdr-app agent-hook`, which reports
+//! `claude --resume <session>` on Claude's terminal, in Claude's name. Core
+//! drops the report by itself when that Claude process ends while the
+//! terminal lives, so quitting Claude needs no hook.
 
+use base64::Engine as _;
 use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
 use std::path::PathBuf;
 
-const RESUME: &str = "hc.resume";
 /// The hook's one argument; also how our entries are told from the person's.
 pub const COMMAND: &str = "agent-hook";
-const EVENTS: [&str; 2] = ["SessionStart", "SessionEnd"];
+const EVENT: &str = "SessionStart";
 
-/// What a hook event means for the terminal's resume label: set, clear (empty) or leave.
-fn label(event: &Value) -> Option<String> {
-    match event["hook_event_name"].as_str()? {
-        "SessionStart" => {
-            let id = event["session_id"].as_str()?;
-            // Typed into a shell later: only what every shell reads as one plain word.
-            let plain = !id.starts_with('-') && !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-            plain.then(|| format!("claude --resume {id}"))
-        }
-        // Not `other` (the machine or terminal went away), nor `clear` and
-        // `resume` (the next session starts right after).
-        "SessionEnd" => matches!(event["reason"].as_str()?, "prompt_input_exit" | "logout").then(String::new),
-        _ => None,
-    }
+/// The program resume report for the Claude process `pid` (OSC 7577: pairs
+/// joined by `:`, ending in a SHA-256 over the rest and the terminal's token).
+fn report(event: &Value, pid: u32, time: u64, token: &str) -> Option<String> {
+    let id = event["session_id"].as_str().filter(|id| !id.is_empty() && !id.starts_with('-'))?;
+    let encode = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+    let argv = ["claude", "--resume", id].map(encode).join(",");
+    let cwd = event["cwd"].as_str().map(|cwd| format!(":cwd={}", encode(cwd))).unwrap_or_default();
+    let body = format!("pid={pid}:time={time}:argv={argv}{cwd}");
+    let mac = Sha256::digest(format!("{body}:{token}")).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    Some(format!("\x1b]7577;{body}:mac={mac}\x1b\\"))
 }
 
 /// `herdr-app agent-hook`: Claude Code tells us about a session on stdin.
 /// Never fails the session: outside a Herdr terminal there is nothing to do.
 pub fn hook() {
-    let Ok(terminal) = std::env::var("HC_TERMINAL_ID") else { return };
-    // `claude -p` and SDK runs inside a terminal are not the agent the person sees there.
-    if std::env::var("CLAUDE_CODE_ENTRYPOINT").is_ok_and(|e| e != "cli") {
+    let env = |name| std::env::var(name).ok();
+    // `claude -p` and SDK runs are not the agent the person sees in the terminal.
+    if env("CLAUDE_CODE_ENTRYPOINT").is_some_and(|e| e != "cli") {
         return;
     }
+    let (Some(token), Some(pid)) = (env("OSC7577_TOKEN"), env("CLAUDE_PID").and_then(|p| p.parse().ok())) else { return };
     let Ok(event) = serde_json::from_reader::<_, Value>(std::io::stdin()) else { return };
-    let Some(value) = label(&event) else { return };
-    let configured = crate::settings::load_person().ok().and_then(|p| p.core);
-    let Some(core) = crate::core_bin::find(configured.as_deref()) else { return };
-    let mut cmd = crate::spawn::command(core);
-    cmd.args(["label", &terminal, &format!("{RESUME}={value}")]).stdout(std::process::Stdio::null());
-    // The core this terminal belongs to, wherever it listens.
-    if let Some(socket) = std::env::var_os("HC_TERMINAL_SOCKET") {
-        cmd.env("HC_SOCKET", socket);
+    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    if let Some(report) = report(&event, pid, time, &token) {
+        let _ = write_to_terminal_of(pid, report.as_bytes());
     }
-    let _ = cmd.status();
+}
+
+/// Claude Code gives hooks no terminal of their own: find the one Claude has.
+#[cfg(unix)]
+fn write_to_terminal_of(pid: u32, bytes: &[u8]) -> std::io::Result<()> {
+    let ps = std::process::Command::new("ps").args(["-o", "tty=", "-p", &pid.to_string()]).output()?;
+    let tty = String::from_utf8_lossy(&ps.stdout).trim().to_owned();
+    std::io::Write::write_all(&mut std::fs::OpenOptions::new().write(true).open(PathBuf::from("/dev").join(tty))?, bytes)
+}
+
+#[cfg(windows)]
+fn write_to_terminal_of(pid: u32, bytes: &[u8]) -> std::io::Result<()> {
+    use windows_sys::Win32::System::Console::{AttachConsole, ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FreeConsole, GetConsoleMode, SetConsoleMode};
+    use std::os::windows::io::AsRawHandle as _;
+    unsafe { FreeConsole() };
+    if unsafe { AttachConsole(pid) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut console = std::fs::OpenOptions::new().read(true).write(true).open("CONOUT$")?;
+    let handle = console.as_raw_handle();
+    // Escape sequences pass through only in this mode; Claude normally has it on.
+    let mut mode = 0;
+    unsafe {
+        if GetConsoleMode(handle, &mut mode) != 0 {
+            SetConsoleMode(handle, mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        }
+    }
+    std::io::Write::write_all(&mut console, bytes)
 }
 
 fn claude_settings() -> PathBuf {
@@ -93,25 +113,19 @@ pub fn sync(on: bool) {
 fn with_hook(settings: &Value, exe: Option<&str>) -> Result<Value, String> {
     let mut out = settings.clone();
     let root = out.as_object_mut().ok_or("not a JSON object")?;
-    if exe.is_none() && !root.contains_key("hooks") {
+    if exe.is_none() && root.get("hooks").and_then(|h| h.get(EVENT)).is_none() {
         return Ok(out);
     }
     let hooks = root.entry("hooks").or_insert_with(|| json!({})).as_object_mut().ok_or("hooks is not an object")?;
-    for event in EVENTS {
-        if exe.is_none() && !hooks.contains_key(event) {
-            continue;
-        }
-        let groups = hooks.entry(event).or_insert_with(|| json!([])).as_array_mut().ok_or("a hook event is not a list")?;
-        let ours = |h: &Value| h["args"] == json!([COMMAND]);
-        let want = exe.map(|exe| json!({"hooks": [{"type": "command", "command": exe, "args": [COMMAND], "timeout": 10}]}));
-        if want.as_ref().is_some_and(|w| groups.contains(w)) {
-            continue;
-        }
+    let groups = hooks.entry(EVENT).or_insert_with(|| json!([])).as_array_mut().ok_or("a hook event is not a list")?;
+    let ours = |h: &Value| h["args"] == json!([COMMAND]);
+    let want = exe.map(|exe| json!({"hooks": [{"type": "command", "command": exe, "args": [COMMAND], "timeout": 10}]}));
+    if want.as_ref().is_none_or(|w| !groups.contains(w)) {
         groups.retain(|g| !g["hooks"].as_array().is_some_and(|hs| !hs.is_empty() && hs.iter().all(ours)));
         groups.extend(want);
-        if groups.is_empty() {
-            hooks.shift_remove(event);
-        }
+    }
+    if groups.is_empty() {
+        hooks.shift_remove(EVENT);
     }
     if hooks.is_empty() {
         root.shift_remove("hooks");
@@ -123,26 +137,23 @@ fn with_hook(settings: &Value, exe: Option<&str>) -> Result<Value, String> {
 mod tests {
     use super::*;
 
-    fn event(name: &str, key: &str, value: &str) -> Option<String> {
-        label(&json!({"hook_event_name": name, key: value}))
+    #[test]
+    fn the_report_is_the_published_format() {
+        // The specification's own token and clock; core checks reports with the same rule.
+        let event = json!({"session_id": "53231f3f-316b", "cwd": "/home/user"});
+        let report = report(&event, 74877, 1795543200, "dummy-token-replace-me").unwrap();
+        let body = report.strip_prefix("\x1b]7577;").unwrap().strip_suffix("\x1b\\").unwrap();
+        let (fields, mac) = body.split_once(":mac=").unwrap();
+        assert_eq!(fields, "pid=74877:time=1795543200:argv=Y2xhdWRl,LS1yZXN1bWU=,NTMyMzFmM2YtMzE2Yg==:cwd=L2hvbWUvdXNlcg==");
+        assert_eq!(mac.len(), 64);
     }
 
     #[test]
-    fn a_session_is_resumed_unless_the_person_quit_it() {
-        assert_eq!(event("SessionStart", "session_id", "53231f3f-316b").as_deref(), Some("claude --resume 53231f3f-316b"));
-        for quit in ["prompt_input_exit", "logout"] {
-            assert_eq!(event("SessionEnd", "reason", quit).as_deref(), Some(""));
+    fn a_session_id_that_reads_as_an_option_is_not_reported() {
+        for bad in ["", "--help"] {
+            assert_eq!(report(&json!({"session_id": bad}), 1, 1, "t"), None, "{bad:?}");
         }
-        for goes_on in ["other", "clear", "resume"] {
-            assert_eq!(event("SessionEnd", "reason", goes_on), None);
-        }
-    }
-
-    #[test]
-    fn a_session_id_that_is_not_one_plain_word_is_never_typed() {
-        for bad in ["", "a; rm -rf ~", "a b", "$(x)", "a\nb", "--help"] {
-            assert_eq!(event("SessionStart", "session_id", bad), None, "{bad:?}");
-        }
+        assert_eq!(report(&json!({}), 1, 1, "t"), None);
     }
 
     #[test]
@@ -150,7 +161,7 @@ mod tests {
         let person = json!({"model": "opus", "hooks": {"SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "mine"}]}]}, "z": 1});
         let first = with_hook(&person, Some("/a/herdr-app")).unwrap();
         assert_eq!(first["hooks"]["SessionStart"][0], person["hooks"]["SessionStart"][0], "theirs is untouched");
-        assert_eq!(first["hooks"]["SessionEnd"][0]["hooks"][0]["command"], "/a/herdr-app");
+        assert_eq!(first["hooks"]["SessionStart"][1]["hooks"][0]["command"], "/a/herdr-app");
         assert_eq!(with_hook(&first, Some("/a/herdr-app")).unwrap(), first);
         let moved = with_hook(&first, Some("/b/herdr-app")).unwrap();
         assert_eq!(moved["hooks"]["SessionStart"].as_array().unwrap().len(), 2);
