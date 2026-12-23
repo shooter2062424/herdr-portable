@@ -3,24 +3,44 @@
 
     scripts/smoke.py <unpacked folder> [--window]
 
-Checks that the app finds the core packed beside it, that Claude Code's hook
-labels its terminal, and that after the core and its terminals are lost (what
-a reboot does) the session is resumed once in the new shell. --window also
-opens the app (needs a display) and checks that it started that core itself.
-Claude is a stand-in that prints its arguments.
+Checks that Claude Code's hook reports its session, that after the core and its
+terminals are lost (what a reboot does) an open session comes back and one the
+person quit does not, that agents get the skill to control Herdr, and that the
+updater replaces a running copy. --window also opens the app (needs a display),
+checks that it starts the core packed beside it, and loads every bundled mod.
+Claude is a stand-in that reports a session like the real one, and prints its
+arguments when it is resumed.
 """
 
+import hashlib
 import json
 import os
 import pathlib
+import platform
+import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 
 WINDOWS = os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
 SESSION = "53231f3f-316b-4360-8fc2-0ebbf37c138b"
+
+CLAUDE = """
+import json, os, subprocess, sys, time
+if "--resume" in sys.argv:
+    print("RESUMED", *sys.argv[1:], flush=True)
+else:
+    event = {"hook_event_name": "SessionStart", "source": "startup", "session_id": %(session)r, "cwd": os.getcwd()}
+    env = {**os.environ, "CLAUDE_PID": str(os.getpid()), "CLAUDE_CODE_ENTRYPOINT": "cli"}
+    subprocess.run([%(app)r, "agent-hook"], env=env, input=json.dumps(event), text=True, check=True)
+    print("CLAUDE IS OPEN", flush=True)
+    if "quit" in sys.argv:
+        sys.exit()
+time.sleep(600)
+"""
 
 
 def until(what, check, seconds=60):
@@ -29,7 +49,7 @@ def until(what, check, seconds=60):
     while time.time() < deadline:
         value = check()
         if value:
-            print(f"ok: {what}")
+            print(f"ok: {what}", flush=True)
             return value
         time.sleep(0.3)
     sys.exit(f"FAILED: {what}")
@@ -37,26 +57,27 @@ def until(what, check, seconds=60):
 
 class Portable:
     def __init__(self, folder, root):
+        self.folder = folder
         mac = folder / "Herdr.app/Contents/MacOS"
         self.bin = mac if mac.is_dir() else folder
         self.app = self.bin / ("Herdr" if mac.is_dir() else f"herdr-app{EXE}")
         self.core = self.bin / f"herdr-core{EXE}"
         self.root = root
         fake = root / "bin"
-        for made in (fake, root / ".claude", root / "run"):
+        for made in (fake, root / ".claude", root / "run", root / "app"):
             made.mkdir(mode=0o700)
+        (fake / "claude.py").write_text(CLAUDE % {"session": SESSION, "app": str(self.app)}, encoding="utf-8")
         if WINDOWS:
-            (fake / "claude.cmd").write_text("@echo RESUMED %*\r\n")
+            (fake / "claude.cmd").write_text(f'@"{sys.executable}" "%~dp0claude.py" %*\r\n')
         else:
-            (fake / "claude").write_text('#!/bin/sh\necho RESUMED "$@"\n')
+            (fake / "claude").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$(dirname "$0")/claude.py" "$@"\n')
             (fake / "claude").chmod(0o755)
+        # No welcome over the window.
+        (root / "app/shared.json").write_text('{"frame.welcomed": "smoke"}')
         self.path = os.pathsep.join([str(fake), os.environ["PATH"]])
         self.env = {
             **os.environ,
             "PATH": self.path,
-            "HOME": str(root),
-            "USERPROFILE": str(root),
-            "LOCALAPPDATA": str(root / "local"),
             "HC_SESSION": f"smoke-{os.getpid()}",
             "XDG_STATE_HOME": str(root / "state"),
             "XDG_CONFIG_HOME": str(root / "config"),
@@ -65,11 +86,14 @@ class Portable:
             "CLAUDE_CONFIG_DIR": str(root / ".claude"),
             "HERDR_APP_NO_SOUND": "1",
         }
-        for inherited in ("HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SOCKET", "CLAUDE_CODE_ENTRYPOINT"):
+        if not WINDOWS:
+            self.env["HOME"] = str(root)
+        for inherited in ("HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SOCKET", "OSC7577_TOKEN", "CLAUDE_CODE_ENTRYPOINT"):
             self.env.pop(inherited, None)
 
     def run(self, *argv, **options):
-        done = subprocess.run([str(a) for a in argv], env=self.env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, **options)
+        env = {**self.env, **options.pop("env", {})}
+        done = subprocess.run([str(a) for a in argv], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, **options)
         if done.returncode:
             sys.exit(f"FAILED: {argv}: {done.stdout}{done.stderr}")
         return done.stdout
@@ -79,7 +103,6 @@ class Portable:
 
     def call(self, method, params):
         request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}) + "\n"
-        # Its stdin stays open until the reply: a Windows pipe can't be closed one way.
         with subprocess.Popen([str(self.core), "connect"], env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8") as core:
             core.stdin.write(request)
             core.stdin.flush()
@@ -89,13 +112,8 @@ class Portable:
             sys.exit(f"FAILED: {method}: {reply['error']}")
         return reply["result"]
 
-    def claude_event(self, terminal, **event):
-        """What Claude Code does: runs the hook with the event on stdin."""
-        env = {**self.env, "HC_TERMINAL_ID": terminal, "CLAUDE_CODE_ENTRYPOINT": "cli"}
-        subprocess.run([str(self.app), "agent-hook"], env=env, input=json.dumps(event), text=True, timeout=60, check=True)
-
-    def resume_label(self, terminal):
-        return self.hc("get", terminal)["labels"].get("hc.resume")
+    def text(self, terminal):
+        return self.run(self.core, "read", terminal, "--lines", "50")
 
     def reboot(self):
         """Kills the core and the process holding the terminals, without warning."""
@@ -108,40 +126,115 @@ class Portable:
         time.sleep(1)
 
 
+def elevated():
+    if WINDOWS:
+        import ctypes
+
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    return os.geteuid() == 0
+
+
+def resume(p):
+    if elevated():
+        print("SKIPPED: resume. herdr-core does not resume programs when it runs elevated; run this as a normal user")
+        return
+    terminals = []
+    for how in ("claude", "claude quit"):
+        t = p.call("terminal.run", {"argv": [], "keep": True, "env": {"PATH": p.path}})["address"]
+        terminals.append(t)
+        time.sleep(3 if WINDOWS else 1)
+        p.hc("send", t, how)
+        until(f"`{how}` started in {t}", lambda: "CLAUDE IS OPEN" in p.text(t))
+    time.sleep(6)  # core forgets a program two seconds after it ends
+    p.reboot()
+    until("the open session is resumed", lambda: f"RESUMED --resume {SESSION}" in p.text(terminals[0]).replace("\n", " "))
+    if "RESUMED" in p.text(terminals[1]):
+        sys.exit("FAILED: a session the person quit came back")
+    print("ok: the quit session stays closed")
+
+
+def update(p):
+    """The updater against a release on disk: this same build, called v9.9.9."""
+    system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+    machine = {"AMD64": "x86_64", "arm64": "aarch64"}.get(platform.machine(), platform.machine())
+    name = f"herdr-portable-v9.9.9-{system}-{machine}"
+    release = p.root / "release"
+    copy = p.root / "installed"
+    marker = "Herdr.app/Contents/Resources/herdr-portable.json" if system == "macos" else "herdr-portable.json"
+    shutil.copytree(p.folder, copy, symlinks=True)
+    shutil.copytree(p.folder, release / name, symlinks=True)
+    (copy / marker).write_text('{"version":"v1.0.0"}')
+    (release / name / marker).write_text('{"version":"v9.9.9"}')
+    if system == "linux":
+        archive = release / f"{name}.tar.gz"
+        with tarfile.open(archive, "w:gz", compresslevel=1) as tar:
+            tar.add(release / name, name)
+    else:
+        archive = release / f"{name}.zip"
+        tar = os.path.join(os.environ["SYSTEMROOT"], "System32", "tar.exe") if WINDOWS else "tar"
+        subprocess.run([tar, "-a", "-cf", str(archive), "-C", str(release), name], check=True)
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    assets = [archive, release / "SHA256SUMS"]
+    latest = release / "latest.json"
+    latest.write_text(json.dumps({"tag_name": "v9.9.9", "assets": [{"name": a.name, "browser_download_url": a.as_uri()} for a in assets]}))
+    env = {"HERDR_PORTABLE_LATEST": latest.as_uri()}
+    app = copy / p.app.relative_to(p.folder)
+
+    assets[1].write_text(f"{'0' * 64}  {archive.name}\n")
+    refused = subprocess.run([str(app), "portable", "update", "apply"], env={**p.env, **env}, capture_output=True, text=True)
+    if refused.returncode == 0 or "damaged" not in refused.stderr:
+        sys.exit(f"FAILED: a damaged download was not refused: {refused.stdout}{refused.stderr}")
+    print("ok: a damaged download is refused")
+
+    assets[1].write_text(f"{digest}  {archive.name}\n")
+    if not json.loads(p.run(app, "portable", "update", "check", env=env))["newer"]:
+        sys.exit("FAILED: the newer release was not seen")
+    print("ok:", p.run(app, "portable", "update", "apply", env=env).replace("\n", " "))
+    if json.loads((copy / marker).read_text())["version"] != "v9.9.9":
+        sys.exit("FAILED: the files were not replaced")
+    if json.loads(p.run(app, "portable", "update", "check", env=env))["newer"]:
+        sys.exit("FAILED: it offers the version it has")
+    print("ok: the updated copy runs and is up to date")
+
+
+def bundled_mods(p):
+    mods = sorted(m.parent for m in (p.root / "app/mods").glob("*/mod.json"))
+    for mod in mods:
+        p.run(p.app, "check", mod)
+    print(f"ok: all {len(mods)} bundled mods load")
+
+
 def main():
     folder = pathlib.Path(sys.argv[1]).resolve()
-    with tempfile.TemporaryDirectory(prefix="hsmoke", ignore_cleanup_errors=True) as root:
+    # Windows resumes only with its state inside the person's own profile.
+    base = pathlib.Path.home() if WINDOWS else None
+    with tempfile.TemporaryDirectory(prefix="hsmoke", dir=base, ignore_cleanup_errors=True) as root:
         p = Portable(folder, pathlib.Path(root).resolve())
         print(p.run(p.core, "--version").strip(), "/", p.run(p.app, "--version").strip())
         window = None
         try:
             if "--window" in sys.argv:
+                answers = lambda: subprocess.run([str(p.app), "status"], env=p.env, capture_output=True).returncode == 0
                 window = subprocess.Popen([str(p.app)], env=p.env)
-                until("the window opens", lambda: subprocess.run([str(p.app), "status"], env=p.env, capture_output=True).returncode == 0)
+                until("the window opens", answers)
                 pid = p.hc("server", "status")["pid"]
-                exe = subprocess.run(["readlink", f"/proc/{pid}/exe"], capture_output=True, text=True).stdout.strip()
+                exe = os.readlink(f"/proc/{pid}/exe")
                 until("the app started the core beside it", lambda: exe in (str(p.core), str(p.bin / "hc")))
                 hooks = json.loads((p.root / ".claude/settings.json").read_text())["hooks"]
                 until("the Claude Code hook is installed", lambda: hooks["SessionStart"][0]["hooks"][0]["command"] == str(p.app))
-
-            run = lambda: p.call("terminal.run", {"argv": [], "keep": True, "env": {"PATH": p.path}})["address"]
-            open_agent, quit_agent = run(), run()
-            for t in (open_agent, quit_agent):
-                p.claude_event(t, hook_event_name="SessionStart", source="startup", session_id=SESSION)
-                until(f"{t} is labelled by the hook", lambda: p.resume_label(t) == f"claude --resume {SESSION}")
-            p.claude_event(quit_agent, hook_event_name="SessionEnd", reason="prompt_input_exit", session_id=SESSION)
-            until("quitting Claude drops the label", lambda: p.resume_label(quit_agent) is None)
-            p.claude_event(open_agent, hook_event_name="SessionEnd", reason="other", session_id=SESSION)
-
-            p.reboot()
-            resumed = f"RESUMED --resume {SESSION}"
-            until("the open session is resumed", lambda: resumed in p.run(p.core, "read", open_agent, "--lines", "50"))
-            until("the label is used up", lambda: p.resume_label(open_agent) is None)
-            if "RESUMED" in p.run(p.core, "read", quit_agent, "--lines", "50"):
-                sys.exit("FAILED: a session the person quit came back")
-            print("ok: the quit session stays closed")
+                until("agents have the Herdr skill", lambda: (p.root / ".claude/skills/herdr-portable/SKILL.md").is_file())
+                status = json.loads(p.run(p.app, "status"))
+                if status["layout"] != "studio" or status["errors"]:
+                    sys.exit(f"FAILED: the window has errors: {status}")
+                print("ok: the Studio layout shows without errors")
+                bundled_mods(p)
+            resume(p)
+            update(p)
             if window:
-                until("the window is still there", lambda: subprocess.run([str(p.app), "status"], env=p.env, capture_output=True).returncode == 0)
+                until("the window is still there", answers)
+                p.run(p.app, "do", "space.new", json.dumps({"name": "demo", "folder": str(p.root / "bin")}))
+                p.run(p.app, "do", "tab.new", json.dumps({"name": "Flow", "mod": "agent-flow", "props": {"example": "platform", "view": "map"}}))
+                time.sleep(5)
                 p.run(p.app, "shot", pathlib.Path.cwd() / "smoke.png")
         finally:
             if window:

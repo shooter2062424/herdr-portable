@@ -25,6 +25,15 @@ env:
   HC_TEST_SLOW_RUNNER: "1"
 
 jobs:
+  pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/vendor-mods --check
+
   core:
     strategy:
       fail-fast: false
@@ -139,7 +148,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: herdr-portable-${{ matrix.name }}
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
           if-no-files-found: error
           retention-days: 7
       - name: Unzip and run it
@@ -159,8 +170,11 @@ jobs:
             done
             export DISPLAY
             python3 scripts/smoke.py try/* --window
+          elif [ "$RUNNER_OS" = Windows ]; then
+            # The runner's own account is an administrator, for whom core doesn't resume programs.
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/smoke-windows.ps1
           else
-            python scripts/smoke.py try/*
+            python3 scripts/smoke.py try/*
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Linux'
@@ -170,7 +184,7 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [core, app, package]
+    needs: [pins, core, app, package]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -188,6 +202,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd dist && sha256sum *.zip > SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS --verify-tag \
+          (cd dist && sha256sum *.zip *.tar.gz > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.tar.gz dist/SHA256SUMS --verify-tag \
             --title "Herdr Portable $GITHUB_REF_NAME" --notes-file docs/misc/release-notes.md

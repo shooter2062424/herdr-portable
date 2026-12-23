@@ -4,6 +4,7 @@
 # beside it.
 #
 #   scripts/package <version>   -> dist/herdr-portable-<version>-<os>-<arch>.zip
+#                                  (Linux: a .tar.gz too, which the updater uses)
 #
 # Runs in Git Bash on Windows. The app is built without HERDR_APP_RELEASE:
 # that build would update itself to upstream's release, which has no core
@@ -59,14 +60,19 @@ if [[ $os == windows ]]; then
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File core/scripts/fetch-conpty.ps1 -Dest "$stage"
   cp core/distribution/windows/* "$stage/licenses/"
 elif [[ $os == macos ]]; then
+  # A resource of the bundle, so before it is signed.
+  echo "{\"version\":\"$version\"}" > "$stage/Herdr.app/Contents/Resources/herdr-portable.json"
   codesign --force --sign - "$bin/herdr-core" "$bin/hc"
   codesign --force --sign - "$stage/Herdr.app"
 fi
+# Marks a portable release and says which: the updater reads it.
+[[ $os == macos ]] || echo "{\"version\":\"$version\"}" > "$stage/herdr-portable.json"
 cp LICENSE "$stage/licenses/herdr-portable-LICENSE"
 cp app/LICENSE "$stage/licenses/herdr-app-LICENSE"
 cp app/THIRD-PARTY-NOTICES "$stage/licenses/herdr-app-THIRD-PARTY-NOTICES"
 cp core/LICENSE "$stage/licenses/herdr-core-LICENSE"
 cp core/crates/herdr-core/THIRD-PARTY-NOTICES "$stage/licenses/herdr-core-THIRD-PARTY-NOTICES"
+cp -R licenses/community "$stage/licenses/"
 cp docs/misc/portable.md "$stage/README.md"
 
 cd dist
@@ -74,4 +80,5 @@ case $os in
   windows) "$SYSTEMROOT/System32/tar.exe" -a -cf "$name.zip" "$name" ;;
   *) zip -qry "$name.zip" "$name" ;;
 esac
+[[ $os != linux ]] || tar -czf "$name.tar.gz" "$name"
 echo "package: dist/$name.zip"
