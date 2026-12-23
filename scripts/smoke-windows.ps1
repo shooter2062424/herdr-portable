@@ -11,9 +11,24 @@ Copy-Item -Recurse (Get-ChildItem try)[0].FullName "$work\app"
 Copy-Item scripts\smoke.py $work
 icacls $work /grant "${name}:(OI)(CI)M" /Q | Out-Null
 $python = (Get-Command python).Source
+# A process started for another user gets a bare environment: say who and where it is.
+$home_ = Join-Path $env:SystemDrive "\Users\$name"
+@"
+@echo off
+set "USERNAME=$name"
+set "USERPROFILE=$home_"
+set "HOMEDRIVE=$env:SystemDrive"
+set "HOMEPATH=\Users\$name"
+set "APPDATA=$home_\AppData\Roaming"
+set "LOCALAPPDATA=$home_\AppData\Local"
+set "TEMP=$home_\AppData\Local\Temp"
+set "TMP=$home_\AppData\Local\Temp"
+set "PATH=$env:PATH"
+"$python" -u "$work\smoke.py" "$work\app"
+"@ | Set-Content -Encoding ascii "$work\run.cmd"
 $run = @{
-    FilePath = $python; ArgumentList = "-u", "$work\smoke.py", "$work\app"; WorkingDirectory = $work
-    Credential = New-Object pscredential($name, $secret); LoadUserProfile = $true; UseNewEnvironment = $true
+    FilePath = "$env:SystemRoot\System32\cmd.exe"; ArgumentList = "/c", "$work\run.cmd"; WorkingDirectory = $work
+    Credential = New-Object pscredential($name, $secret); LoadUserProfile = $true
     RedirectStandardOutput = "$work\out.txt"; RedirectStandardError = "$work\err.txt"; PassThru = $true; Wait = $true
 }
 $process = Start-Process @run

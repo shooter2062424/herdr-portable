@@ -1,0 +1,2 @@
+# The app embeds these files as they are: the same bytes on every system.
+* text=auto eol=lf
