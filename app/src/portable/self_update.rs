@@ -53,13 +53,16 @@ fn archive_name(version: &str) -> String {
     format!("herdr-portable-{version}-{os}-{}.{kind}", std::env::consts::ARCH)
 }
 
-fn latest() -> Result<Release, String> {
+fn latest() -> Result<Value, String> {
     let url = std::env::var("HERDR_PORTABLE_LATEST").unwrap_or_else(|_| LATEST.into());
-    let release: Value = serde_json::from_str(&fetch(&url, None)?).map_err(|e| format!("GitHub's answer: {e}"))?;
-    parse(&release)
+    serde_json::from_str(&fetch(&url, None)?).map_err(|e| format!("GitHub's answer: {e}"))
 }
 
-fn parse(release: &Value) -> Result<Release, String> {
+/// None: the release has no files at all yet.
+fn parse(release: &Value) -> Result<Option<Release>, String> {
+    if release["assets"].as_array().is_none_or(Vec::is_empty) {
+        return Ok(None);
+    }
     let text = |key: &str| release[key].as_str().unwrap_or_default().to_owned();
     let version = text("tag_name");
     let archive_name = archive_name(&version);
@@ -68,19 +71,23 @@ fn parse(release: &Value) -> Result<Release, String> {
         let url = assets.filter(|a| a["name"] == name).find_map(|a| a["browser_download_url"].as_str());
         url.map(str::to_owned).ok_or_else(|| format!("release {version} has no {name}"))
     };
-    Ok(Release { archive: asset(&archive_name)?, checksums: asset("SHA256SUMS")?, page: text("html_url"), notes: text("body"), version, archive_name })
+    Ok(Some(Release { archive: asset(&archive_name)?, checksums: asset("SHA256SUMS")?, page: text("html_url"), notes: text("body"), version, archive_name }))
 }
 
 pub fn check() -> Result<Value, String> {
     let install = Install::find()?;
     let release = latest()?;
+    // A release made on GitHub's page gets its files about half an hour later, from CI.
+    let Some(release) = parse(&release)? else {
+        return Ok(json!({ "current": install.version, "latest": install.version, "newer": false }));
+    };
     let newer = crate::update::newer(&release.version, &install.version);
     Ok(json!({ "current": install.version, "latest": release.version, "newer": newer, "page": release.page, "notes": release.notes }))
 }
 
 pub fn apply() -> Result<Value, String> {
     let install = Install::find()?;
-    let release = latest()?;
+    let release = parse(&latest()?)?.ok_or("the new release has no files yet; try again later")?;
     if !crate::update::newer(&release.version, &install.version) {
         return Err(format!("{} is the latest version", install.version));
     }
@@ -166,10 +173,12 @@ mod tests {
     fn a_release_must_hold_this_machines_archive_and_the_checksums() {
         let asset = |name: &str| json!({ "name": name, "browser_download_url": format!("https://x/{name}") });
         let mut release = json!({ "tag_name": "v1.2.0", "html_url": "p", "body": "n", "assets": [asset(&archive_name("v1.2.0")), asset("SHA256SUMS")] });
-        let parsed = parse(&release).unwrap();
+        let parsed = parse(&release).unwrap().unwrap();
         assert_eq!(parsed.archive, format!("https://x/{}", archive_name("v1.2.0")));
         release["assets"].as_array_mut().unwrap().remove(0);
         assert!(parse(&release).err().unwrap().contains("has no herdr-portable-v1.2.0"));
+        release["assets"] = json!([]);
+        assert!(parse(&release).unwrap().is_none(), "its files are still being built");
     }
 
     #[test]
