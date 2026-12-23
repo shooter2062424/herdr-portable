@@ -1,0 +1,38 @@
+name: probe
+on: { push: { branches: ["claude/**"] } }
+permissions: { contents: read }
+jobs:
+  hook:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - shell: python
+        run: |
+          import subprocess, pathlib, base64, time
+          d = pathlib.Path(r"C:\t\a b"); d.mkdir(parents=True); exe = d / "gui.exe"
+          (d / "g.cs").write_text(r'''
+          using System; using System.IO; using System.Diagnostics; using System.Runtime.InteropServices;
+          class P { [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
+          static void Main(string[] a) { System.Threading.Thread.Sleep(300); string s;
+            try { s = new StreamReader(Console.OpenStandardInput()).ReadToEnd(); } catch (Exception e) { s = "ERR " + e.Message; }
+            string p; try { int id; using (var m = new System.Management.ManagementObject("win32_process.handle='" + Process.GetCurrentProcess().Id + "'")) { m.Get(); id = Convert.ToInt32(m["ParentProcessId"]); } p = Process.GetProcessById(id).ProcessName; } catch (Exception e) { p = "GONE"; }
+            File.WriteAllText(@"C:\t\out.txt", "args=" + string.Join(" ", a) + " parent=" + p + " stdin=" + s.Trim()); } }''')
+          subprocess.run([r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe", "/nologo", "/target:winexe", "/r:System.Management.dll", f"/out:{exe}", str(d / "g.cs")], check=True)
+          enc = lambda s: base64.b64encode(s.encode("utf-16-le")).decode()
+          call = f"& '{exe}' agent-hook g"
+          V = {
+            "plain": f'powershell -NoProfile -Command "{call}"',
+            "outnull": f'powershell -NoProfile -Command "{call} | Out-Null"',
+            "enc-outnull": f"powershell -NoProfile -EncodedCommand {enc(call + ' | Out-Null')}",
+            "enc-input": f"powershell -NoProfile -EncodedCommand {enc('$input | ' + call + ' | Out-Null')}",
+            "ps-only-outnull": f"{call} | Out-Null",
+            "ps-only-input": f"$input | {call} | Out-Null",
+          }
+          S = {"powershell": lambda c: ["powershell.exe", "-NoProfile", "-Command", c], "pwsh": lambda c: ["pwsh.exe", "-NoProfile", "-Command", c], "cmd": lambda c: 'cmd.exe /d /s /c "' + c + '"'}
+          out = pathlib.Path(r"C:\t\out.txt")
+          for sn, sh in S.items():
+              for vn, c in V.items():
+                  out.unlink(missing_ok=True); t = time.time()
+                  r = subprocess.run(sh(c), input='{"id":"x y"}', capture_output=True, text=True); took = time.time() - t
+                  time.sleep(1.2)
+                  print(sn, vn, "rc", r.returncode, f"{took:.1f}s", out.read_text() if out.exists() else "NOTHING", r.stderr[:120].replace("\n", " "), flush=True)
