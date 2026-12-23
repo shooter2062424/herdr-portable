@@ -1,2 +1,4 @@
 # The app embeds these files as they are: the same bytes on every system.
 * text=auto eol=lf
+# Upstream keeps these with Windows line endings.
+core/distribution/windows/* -text

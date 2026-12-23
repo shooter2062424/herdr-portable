@@ -41,7 +41,8 @@ jobs:
         include:
           # Not ubuntu-26.04: its od (uutils) prints later than GNU's, which a test waits for.
           - { runner: ubuntu-24.04, target: x86_64-unknown-linux-musl, threads: 4 }
-          - { runner: macos-15, target: aarch64-apple-darwin, threads: 2 }
+          # macos-15 runners are often out of capacity.
+          - { runner: macos-26, target: aarch64-apple-darwin, threads: 2 }
           # Not windows-2025: Zig 0.16's Clang is too old for its Visual Studio.
           - { runner: windows-2022, target: x86_64-pc-windows-msvc, threads: 2 }
     runs-on: ${{ matrix.runner }}
@@ -83,7 +84,7 @@ jobs:
       matrix:
         include:
           - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
-          - { runner: macos-15, target: aarch64-apple-darwin }
+          - { runner: macos-26, target: aarch64-apple-darwin }
           - { runner: windows-2022, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -125,7 +126,7 @@ jobs:
           # The oldest Ubuntu available: the app links the system's glibc.
           - { name: linux-x86_64, runner: ubuntu-22.04, target: x86_64-unknown-linux-musl }
           - { name: linux-aarch64, runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-musl }
-          - { name: macos-aarch64, runner: macos-15, target: aarch64-apple-darwin }
+          - { name: macos-aarch64, runner: macos-26, target: aarch64-apple-darwin }
           - { name: windows-x86_64, runner: windows-2022, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
