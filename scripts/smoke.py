@@ -207,7 +207,8 @@ def bundled_mods(p):
 def main():
     folder = pathlib.Path(sys.argv[1]).resolve()
     # Windows resumes only with its state inside the person's own profile.
-    base = pathlib.Path.home() if WINDOWS else None
+    # Elsewhere a short path: macOS allows sockets 103 bytes, its own temp folder takes half.
+    base = pathlib.Path.home() if WINDOWS else "/tmp"
     with tempfile.TemporaryDirectory(prefix="hsmoke", dir=base, ignore_cleanup_errors=True) as root:
         p = Portable(folder, pathlib.Path(root).resolve())
         print(p.run(p.core, "--version").strip(), "/", p.run(p.app, "--version").strip())

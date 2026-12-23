@@ -1,0 +1,24 @@
+name: probe
+on:
+  push:
+    branches: ["claude/**"]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: herdr-portable-macos-aarch64
+          run-id: 51248291231
+          github-token: ${{ github.token }}
+          path: dist
+      - run: |
+          mkdir try && unzip -q dist/*.zip -d try
+          find try -maxdepth 5 | head -30
+          codesign --verify --deep --strict --verbose=2 try/*/Herdr.app || true
+          python3 scripts/smoke.py try/*
