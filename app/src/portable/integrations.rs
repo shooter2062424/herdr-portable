@@ -113,13 +113,13 @@ fn write_skill(file: &Path, want: &str) -> Result<(), String> {
 }
 
 pub fn status() -> Result<Value, String> {
-    let (person, want) = (crate::settings::load_person()?, text());
+    let (person, want) = (crate::settings::person_or_default()?, text());
     Ok(json!({ "harnesses": harnesses().iter().map(|h| h.status(&person, &want)).collect::<Vec<_>>() }))
 }
 
 /// Installs, or installs again, everything one agent can have.
 pub fn install(id: &str) -> Result<Value, String> {
-    let person = crate::settings::load_person()?;
+    let person = crate::settings::person_or_default()?;
     let harness = harnesses().into_iter().find(|h| h.id == id).ok_or_else(|| format!("no such agent: {id}"))?;
     if person.agent_control {
         write_skill(&harness.skill(), &text())?;

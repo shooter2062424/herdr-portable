@@ -43,7 +43,7 @@ pub fn run(args: &[String]) -> Result<Value, String> {
         ["agents", "status"] => integrations::status(),
         ["agents", "install", id] => integrations::install(id),
         ["agents", "sync"] => {
-            integrations::sync(&crate::settings::load_person()?);
+            integrations::sync(&crate::settings::person_or_default()?);
             integrations::status()
         }
         _ => Err(format!("unknown command\n\n{USAGE}")),

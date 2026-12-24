@@ -235,6 +235,10 @@ def main():
         p = Portable(folder, pathlib.Path(root).resolve())
         print(p.run(p.core, "--version").strip(), "/", p.run(p.app, "--version").strip())
         window = None
+        fresh = json.loads(p.run(p.app, "portable", "agents", "status", env={"HERDR_APP_HOME": str(p.root / "never-opened")}))
+        if not fresh["harnesses"]:
+            sys.exit("FAILED: agents status before the window ever opened")
+        print("ok: agents status answers before the window ever opened")
         try:
             if "--window" in sys.argv:
                 answers = lambda: subprocess.run([str(p.app), "status"], env=p.env, capture_output=True).returncode == 0

@@ -768,6 +768,11 @@ pub fn load_person() -> Result<Person, String> {
     parse_person(&text)
 }
 
+/// The same for a command run before the window ever opened: no file yet means the defaults.
+pub fn person_or_default() -> Result<Person, String> {
+    if path().exists() { load_person() } else { Ok(Person::default()) }
+}
+
 #[derive(Default, Deserialize)]
 pub struct ConnectionChoices {
     pub wsl: Option<String>,
